@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Status | `Em validação` — entregue ao PO para o Gate 3 |
-| Versão | 0.1 |
+| Status | `Aprovado` — Gate 3 em 2026-11-23 |
+| Versão | 1.0 |
 | Data | 2026-11-22 |
 
 ## 1. Objetivo

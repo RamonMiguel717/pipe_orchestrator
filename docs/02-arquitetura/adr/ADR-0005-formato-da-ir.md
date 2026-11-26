@@ -59,3 +59,16 @@ A Definição de pipeline (IR) é o ponto de convergência entre tags e blocos e
 ## Relacionados
 
 ADR-0003, ADR-0004, ADR-0009; spike C; bloco B02.
+
+## Emenda 1 — parâmetros da pipeline (Sprint 0) — `Aceita` no gate da Sprint 0 (2026-11-25)
+
+**Contexto.** O critério aprovado S0-15 exige que os parâmetros da função `@pipeline` (com valor padrão) virem parâmetros da pipeline e possam ser sobrescritos por `pipeorc run --param`. A estrutura original deste ADR não tinha onde guardá-los.
+
+**Mudança aditiva, dentro da v0.1** (nenhuma IR existente fica inválida):
+
+- `pipeline.params`: objeto `{nome: valor padrão}`; padrão `{}`.
+- Em `tasks[].params`, o valor `"${param:nome}"` referencia um parâmetro da pipeline. O Engine resolve no despacho com a precedência: valor do run > padrão da pipeline. Referência a parâmetro inexistente falha a tentativa com mensagem clara.
+- `POST /runs` rejeita parâmetros que a pipeline não declara (422, lista os aceitos).
+- `tasks[].code` passa a ser opcional apenas para `type = "container"` (já previsto no ADR-0004), e obrigatório nos demais tipos.
+
+**Consequência.** O construtor de blocos (Sprint 3) usa a mesma convenção. `${secret:nome}` continua reservado para a Sprint 2 e hoje falha com mensagem explícita.

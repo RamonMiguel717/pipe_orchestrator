@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Status | `Em validação` — Gate 3 |
-| Versão | 0.1 |
+| Status | `Aprovado` — Gate 3 em 2026-11-23 |
+| Versão | 1.0 |
 | Data | 2026-11-22 |
 | Tamanho | M |
 | Blocos | B10, B13, B01, B09, B04 |

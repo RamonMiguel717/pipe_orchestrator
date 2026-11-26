@@ -1,0 +1,128 @@
+"""Configuração local (diretório de dados, config.toml, variáveis PIPEORC_*).
+
+Compartilhada por servidor e CLI: a CLI precisa do endereço e do token para falar com a API,
+sem importar o servidor (fronteira da arquitetura §3). Precedência: flags > env > config.toml > padrões.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+DEFAULT_PORT = 7421
+
+
+def default_home() -> Path:
+    env = os.environ.get("PIPEORC_HOME")
+    if env:
+        return Path(env).expanduser()
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(base) / "pipeorc"
+    xdg = os.environ.get("XDG_DATA_HOME")
+    return (Path(xdg) if xdg else Path.home() / ".local" / "share") / "pipeorc"
+
+
+@dataclass
+class Settings:
+    home: Path
+    host: str = "127.0.0.1"
+    port: int = DEFAULT_PORT
+    log_level: str = "INFO"
+    token: str | None = None
+    local_python: str = field(default_factory=lambda: sys.executable)
+    max_parallel_runs: int = 4
+    max_parallel_tasks: int = 8
+    keep_failed_workdirs: bool = True
+
+    @property
+    def config_path(self) -> Path:
+        return self.home / "config.toml"
+
+    @property
+    def db_path(self) -> Path:
+        return self.home / "pipeorc.db"
+
+    @property
+    def db_url(self) -> str:
+        return f"sqlite:///{self.db_path.as_posix()}"
+
+    @property
+    def runs_dir(self) -> Path:
+        return self.home / "runs"
+
+    @property
+    def log_path(self) -> Path:
+        return self.home / "server.log"
+
+    @property
+    def pid_path(self) -> Path:
+        return self.home / "server.pid"
+
+    @property
+    def base_url(self) -> str:
+        return f"http://{self.host}:{self.port}"
+
+    def to_toml_dict(self) -> dict[str, Any]:
+        return {
+            "server": {"host": self.host, "port": self.port, "log_level": self.log_level},
+            "auth": {"token": self.token or ""},
+            "executor": {"local": {"python": self.local_python}},
+            "limits": {
+                "max_parallel_runs": self.max_parallel_runs,
+                "max_parallel_tasks": self.max_parallel_tasks,
+                "keep_failed_workdirs": self.keep_failed_workdirs,
+            },
+        }
+
+
+def load_settings(home: Path | None = None, **overrides: Any) -> Settings:
+    home = (home or default_home()).expanduser().resolve()
+    s = Settings(home=home)
+    cfg_path = s.config_path
+    if cfg_path.exists():
+        data = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
+        server = data.get("server", {})
+        s.host = str(server.get("host", s.host))
+        s.port = int(server.get("port", s.port))
+        s.log_level = str(server.get("log_level", s.log_level))
+        s.token = data.get("auth", {}).get("token") or None
+        s.local_python = str(data.get("executor", {}).get("local", {}).get("python", s.local_python))
+        limits = data.get("limits", {})
+        s.max_parallel_runs = int(limits.get("max_parallel_runs", s.max_parallel_runs))
+        s.max_parallel_tasks = int(limits.get("max_parallel_tasks", s.max_parallel_tasks))
+        s.keep_failed_workdirs = bool(limits.get("keep_failed_workdirs", s.keep_failed_workdirs))
+    if os.environ.get("PIPEORC_HOST"):
+        s.host = os.environ["PIPEORC_HOST"]
+    if os.environ.get("PIPEORC_PORT"):
+        s.port = int(os.environ["PIPEORC_PORT"])
+    if os.environ.get("PIPEORC_TOKEN"):
+        s.token = os.environ["PIPEORC_TOKEN"]
+    if os.environ.get("PIPEORC_LOG_LEVEL"):
+        s.log_level = os.environ["PIPEORC_LOG_LEVEL"]
+    for k, v in overrides.items():
+        if v is not None:
+            setattr(s, k, v)
+    return s
+
+
+def write_config(settings: Settings) -> None:
+    import tomli_w
+
+    settings.home.mkdir(parents=True, exist_ok=True)
+    path = settings.config_path
+    path.write_text(tomli_w.dumps(settings.to_toml_dict()), encoding="utf-8")
+    _restrict_permissions(path)
+
+
+def _restrict_permissions(path: Path) -> None:
+    """600 em POSIX. No Windows, %LOCALAPPDATA% já é privado do usuário por ACL padrão (ADR-0008)."""
+    if sys.platform != "win32":
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass

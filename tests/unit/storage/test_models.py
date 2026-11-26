@@ -1,0 +1,53 @@
+"""S0-26 — SQLite em WAL, migração inicial, entidades e padrões."""
+
+from __future__ import annotations
+
+from sqlalchemy import inspect, text
+
+from pipeorc.server.storage import repo
+from pipeorc.server.storage.db import make_engine, make_session_factory, run_migrations
+from tests.helpers.builder import build_etl_vendas_by_blocks
+
+
+def test_migrations_create_tables_and_wal(tmp_path):
+    engine = make_engine(f"sqlite:///{(tmp_path / 'x.db').as_posix()}")
+    run_migrations(engine)
+    tables = set(inspect(engine).get_table_names())
+    assert {
+        "principals",
+        "api_tokens",
+        "projects",
+        "pipelines",
+        "pipeline_versions",
+        "runs",
+        "task_runs",
+        "attempts",
+    } <= tables
+    with engine.connect() as conn:
+        assert conn.execute(text("PRAGMA journal_mode")).scalar() == "wal"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0001"
+    run_migrations(engine)  # idempotente
+    engine.dispose()
+
+
+def test_register_and_run_entities(tmp_path):
+    engine = make_engine(f"sqlite:///{(tmp_path / 'y.db').as_posix()}")
+    run_migrations(engine)
+    with make_session_factory(engine)() as s:
+        principal, project = repo.ensure_defaults(s)
+        assert principal.kind == "user"
+        ir = build_etl_vendas_by_blocks()
+        pipe, v1, created = repo.register_pipeline(s, project.id, ir)
+        assert created and v1.number == 1 and pipe.source_kind == "builder"
+        _, v1b, created2 = repo.register_pipeline(s, project.id, ir)
+        assert not created2 and v1b.id == v1.id
+        run = repo.create_run(s, pipe, v1, {"tabela": "x"}, trigger="manual")
+        assert run.state == "PENDING" and len(run.task_runs) == 6
+        tr = {t.task_id: t for t in run.task_runs}
+        assert tr["extrair_vendas"].max_attempts == 3 and tr["validar"].task_type == "test"
+        s.commit()
+        got = repo.get_run(s, run.id)
+        assert got is not None and got.task_runs[0].attempts == []
+        rows, cursor = repo.list_runs(s, project_id=project.id, limit=10)
+        assert [r.id for r in rows] == [run.id] and cursor is None
+    engine.dispose()

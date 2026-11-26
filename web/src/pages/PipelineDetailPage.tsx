@@ -1,0 +1,221 @@
+import { lazy, Suspense } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { ApiError } from "../api/client";
+import { usePipeline, useRecentRuns, useVersion, useVersions } from "../api/queries";
+import { RunButton } from "../components/RunButton";
+import { Card, EmptyState, ErrorBox, KeyValue, Loading, PageHeader, StateBadge } from "../components/ui";
+import { t, triggerLabel } from "../i18n";
+import { formatDateTime, formatDuration, formatValue, shortId } from "../utils/format";
+
+// React Flow é pesado: carregado só nesta rota (ADR-0007, riscos).
+const PipelineGraph = lazy(() => import("../graph/PipelineGraph"));
+
+function OriginBadge({ kind }: { kind: string }) {
+  const label = kind === "builder" ? t("pipeline.origin.builder") : t("pipeline.origin.tags");
+  return (
+    <span className={`chip origin origin-${kind}`} data-testid="origin-badge" title={t("pipeline.origin")}>
+      {label}
+    </span>
+  );
+}
+
+export function PipelineDetailPage() {
+  const { ref = "" } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const pipeline = usePipeline(ref);
+  const versions = useVersions(ref);
+
+  const requested = Number(searchParams.get("v"));
+  const latest = pipeline.data?.latest_version ?? null;
+  const selectedVersion = requested > 0 ? requested : latest;
+  const ir = useVersion(ref, selectedVersion);
+  const recent = useRecentRuns(pipeline.data?.name ?? "", 5);
+
+  if (pipeline.isPending) return <Loading />;
+  if (pipeline.isError) {
+    if (pipeline.error instanceof ApiError && pipeline.error.status === 404) {
+      return (
+        <EmptyState title={t("pipeline.notFound")}>
+          <Link to="/pipelines" className="btn btn-ghost">
+            {t("common.goHome")}
+          </Link>
+        </EmptyState>
+      );
+    }
+    return <ErrorBox error={pipeline.error} onRetry={() => void pipeline.refetch()} />;
+  }
+
+  const p = pipeline.data;
+  const params = Object.entries(p.params ?? {});
+
+  return (
+    <>
+      <PageHeader
+        eyebrow={
+          <Link to="/pipelines" className="muted">
+            ← {t("nav.pipelines")}
+          </Link>
+        }
+        title={
+          <span className="title-with-badge">
+            {p.name}
+            <OriginBadge kind={p.source_kind} />
+          </span>
+        }
+        subtitle={p.description || t("pipelines.noDescription")}
+        actions={<RunButton pipeline={p.name} />}
+      />
+
+      <div className="meta-strip">
+        <KeyValue
+          items={[
+            {
+              label: t("pipeline.latestVersion"),
+              value: p.latest_version != null ? t("pipelines.version", { number: p.latest_version }) : t("common.empty"),
+            },
+            { label: t("pipeline.schedule"), value: p.schedule ? <code>{p.schedule}</code> : t("pipelines.noSchedule") },
+            { label: t("pipeline.origin"), value: <OriginBadge kind={p.source_kind} /> },
+          ]}
+        />
+      </div>
+
+      <Card
+        title={selectedVersion != null ? t("pipeline.graph.title", { number: selectedVersion }) : t("pipeline.title")}
+        actions={ir.data ? <span className="muted">{t("pipeline.graph.tasks", { count: ir.data.tasks.length })}</span> : null}
+        className="card-graph"
+      >
+        {selectedVersion == null ? (
+          <EmptyState title={t("pipeline.graph.empty")} />
+        ) : ir.isPending ? (
+          <Loading />
+        ) : ir.isError ? (
+          <ErrorBox error={ir.error} onRetry={() => void ir.refetch()} />
+        ) : (
+          <Suspense fallback={<Loading />}>
+            <PipelineGraph ir={ir.data} />
+          </Suspense>
+        )}
+      </Card>
+
+      <div className="grid-2">
+        <Card title={t("pipeline.params.title")}>
+          {params.length === 0 ? (
+            <p className="muted">{t("pipeline.params.empty")}</p>
+          ) : (
+            <table className="table table-compact" data-testid="params-table">
+              <thead>
+                <tr>
+                  <th>{t("pipeline.params.name")}</th>
+                  <th>{t("pipeline.params.default")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {params.map(([name, value]) => (
+                  <tr key={name}>
+                    <td>
+                      <code>{name}</code>
+                    </td>
+                    <td>
+                      <code>{formatValue(value)}</code>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+
+        <Card title={t("pipeline.versions.title")}>
+          {versions.isPending ? (
+            <Loading />
+          ) : versions.isError ? (
+            <ErrorBox error={versions.error} />
+          ) : (
+            <table className="table table-compact" data-testid="versions-table">
+              <thead>
+                <tr>
+                  <th>{t("pipeline.versions.col.number")}</th>
+                  <th>{t("pipeline.versions.col.tasks")}</th>
+                  <th>{t("pipeline.versions.col.created")}</th>
+                  <th>{t("pipeline.versions.col.hash")}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {[...versions.data].sort((a, b) => b.number - a.number).map((v) => (
+                  <tr key={v.number} className={v.number === selectedVersion ? "row-selected" : undefined}>
+                    <td>
+                      {t("pipelines.version", { number: v.number })}{" "}
+                      {v.number === latest && <span className="chip chip-soft">{t("pipeline.versions.current")}</span>}
+                    </td>
+                    <td>{v.task_count}</td>
+                    <td>{formatDateTime(v.created_at)}</td>
+                    <td>
+                      <code title={v.ir_hash}>{shortId(v.ir_hash, 12)}</code>
+                    </td>
+                    <td className="cell-actions">
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setSearchParams(v.number === latest ? {} : { v: String(v.number) })}
+                        disabled={v.number === selectedVersion}
+                      >
+                        {t("pipeline.versions.view")}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+      </div>
+
+      <Card
+        title={t("pipeline.runs.title")}
+        actions={
+          <Link to={`/runs?pipeline=${encodeURIComponent(p.name)}`} className="btn btn-ghost btn-sm">
+            {t("pipeline.runs.all")}
+          </Link>
+        }
+      >
+        {recent.isPending ? (
+          <Loading />
+        ) : recent.isError ? (
+          <ErrorBox error={recent.error} />
+        ) : recent.data.items.length === 0 ? (
+          <p className="muted">{t("pipeline.runs.empty")}</p>
+        ) : (
+          <table className="table table-compact">
+            <thead>
+              <tr>
+                <th>{t("runs.col.run")}</th>
+                <th>{t("runs.col.state")}</th>
+                <th>{t("runs.col.trigger")}</th>
+                <th>{t("runs.col.created")}</th>
+                <th>{t("runs.col.duration")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {recent.data.items.map((run) => (
+                <tr key={run.id}>
+                  <td>
+                    <Link to={`/runs/${encodeURIComponent(run.id)}`}>
+                      <code>{shortId(run.id)}</code>
+                    </Link>
+                  </td>
+                  <td>
+                    <StateBadge state={run.state} />
+                  </td>
+                  <td>{triggerLabel(run.trigger)}</td>
+                  <td>{formatDateTime(run.created_at)}</td>
+                  <td>{formatDuration(run.started_at ?? run.created_at, run.finished_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    </>
+  );
+}

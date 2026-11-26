@@ -1,0 +1,37 @@
+"""pipeorc — orquestrador de pipelines local-first (identificador técnico provisório).
+
+Este módulo raiz importa APENAS código de biblioteca padrão (ADR-0009): o pacote precisa ser
+importável dentro de qualquer imagem Python, sem instalar nada, para o runner executar o código
+do usuário que faz `from pipeorc import step`.
+"""
+
+from pipeorc.sdk.errors import TagError
+from pipeorc.sdk.tags import (
+    branch,
+    container,
+    extract,
+    load,
+    notify,
+    pipeline,
+    step,
+    test,
+    transform,
+    wait,
+)
+
+__version__ = "0.1.0"
+
+__all__ = [
+    "TagError",
+    "__version__",
+    "branch",
+    "container",
+    "extract",
+    "load",
+    "notify",
+    "pipeline",
+    "step",
+    "test",
+    "transform",
+    "wait",
+]

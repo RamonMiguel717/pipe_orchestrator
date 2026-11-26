@@ -1,0 +1,117 @@
+import { clearToken, getToken } from "../auth/token";
+import { t } from "../i18n";
+import type {
+  ApiErrorBody,
+  Page,
+  PipelineIR,
+  PipelineOut,
+  RunCreate,
+  RunOut,
+  ServerInfo,
+  VersionOut,
+} from "./types";
+
+export const API_BASE = "/api/v1";
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details: unknown[];
+
+  constructor(status: number, code: string, message: string, details: unknown[] = []) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export function describeError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return t("error.unauthorized");
+    return t("error.status", { status: error.status, message: error.message });
+  }
+  if (error instanceof TypeError) return t("error.network");
+  if (error instanceof Error) return t("error.generic", { message: error.message });
+  return t("error.generic", { message: String(error) });
+}
+
+export function authHeaders(extra?: HeadersInit): Headers {
+  const headers = new Headers(extra);
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return headers;
+}
+
+async function parseError(res: Response): Promise<ApiError> {
+  let body: ApiErrorBody | null = null;
+  try {
+    body = (await res.json()) as ApiErrorBody;
+  } catch {
+    body = null;
+  }
+  const err = body?.error;
+  return new ApiError(
+    res.status,
+    err?.code ?? `http_${res.status}`,
+    err?.message ?? res.statusText ?? `HTTP ${res.status}`,
+    err?.details ?? [],
+  );
+}
+
+/** Trata 401 de qualquer chamada: limpa o token e volta à tela de conexão. */
+export function handleUnauthorized(res: Response): void {
+  if (res.status === 401) clearToken(true);
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = authHeaders(init.headers);
+  headers.set("Accept", "application/json, text/plain;q=0.9, */*;q=0.8");
+  if (init.body != null && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  handleUnauthorized(res);
+  if (!res.ok) throw await parseError(res);
+  if (res.status === 204) return undefined as T;
+  const contentType = res.headers.get("content-type") ?? "";
+  if (contentType.includes("application/json")) return (await res.json()) as T;
+  return (await res.text()) as unknown as T;
+}
+
+function query(params: Record<string, string | number | null | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "") search.set(key, String(value));
+  }
+  const text = search.toString();
+  return text ? `?${text}` : "";
+}
+
+export const api = {
+  info: () => request<ServerInfo>("/info"),
+
+  listPipelines: () => request<PipelineOut[]>("/pipelines"),
+  getPipeline: (ref: string) => request<PipelineOut>(`/pipelines/${encodeURIComponent(ref)}`),
+  listVersions: (ref: string) => request<VersionOut[]>(`/pipelines/${encodeURIComponent(ref)}/versions`),
+  getVersion: (ref: string, number: number) =>
+    request<PipelineIR>(`/pipelines/${encodeURIComponent(ref)}/versions/${number}`),
+
+  createRun: (body: RunCreate) => request<RunOut>("/runs", { method: "POST", body: JSON.stringify(body) }),
+  listRuns: (params: { pipeline?: string; state?: string; limit?: number; after?: string | null }) =>
+    request<Page<RunOut>>(`/runs${query(params)}`),
+  getRun: (id: string) => request<RunOut>(`/runs/${encodeURIComponent(id)}`),
+  getLogs: (runId: string, taskId: string, attempt: number, tail?: number) =>
+    request<string>(
+      `/runs/${encodeURIComponent(runId)}/tasks/${encodeURIComponent(taskId)}/attempts/${attempt}/logs${query({ tail })}`,
+    ),
+};
+
+export function runEventsPath(runId: string): string {
+  return `/runs/${encodeURIComponent(runId)}/events`;
+}
+
+export function logStreamPath(runId: string, taskId: string, attempt: number): string {
+  return `/runs/${encodeURIComponent(runId)}/tasks/${encodeURIComponent(taskId)}/attempts/${attempt}/logs/stream`;
+}

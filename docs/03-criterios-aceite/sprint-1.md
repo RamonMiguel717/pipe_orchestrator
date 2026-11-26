@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Status | `Em validação` — Gate 3 |
-| Versão | 0.1 |
+| Status | `Aprovado` — Gate 3 em 2026-11-23 |
+| Versão | 1.0 |
 | Data | 2026-11-22 |
 | Tamanho | M |
 | Blocos | B05, B06, B14 (doctor), B01 |
@@ -14,8 +14,17 @@ Qualquer passo com `docker="imagem"` roda em contêiner com logs em tempo real; 
 
 ## Pré-condições (DoR da sprint) — **duras**
 
-- Sprint 0 aprovada.
-- **A1:** Docker Desktop instalado na máquina de referência; `pipeorc doctor` reporta `ready`; `spikes/spike_b_docker/run_task_in_docker.py` executado com sucesso e resultado (tempos) registrado no relatório dos spikes. Fecha o risco K3.
+- Sprint 0 aprovada. ✔ (gate em 2026-11-25)
+- **A1:** Docker Desktop instalado na máquina de referência; `pipeorc doctor` reporta `ready`; `spikes/spike_b_docker/run_task_in_docker.py` executado com sucesso e resultado (tempos) registrado no relatório dos spikes. Fecha o risco K3. ✘ (em 2026-11-25 o Docker ainda não está instalado)
+
+## Itens herdados da Sprint 0 (DoR S3)
+
+| Origem | Item | Onde entra |
+|---|---|---|
+| Ressalva S0-31 | Testar uma tarefa que excede o limite de memória sem derrubar o servidor | Junto com S1-08 (limites de CPU e memória) |
+| Débito D-3 | Lockfile Python com separação execução/desenvolvimento e hashes (`uv` ou `pip-tools`) | Item técnico da sprint |
+| Débito D-6 | Medir cobertura do código executado em subprocesso | Item técnico da sprint |
+| Débito D-8 | Aviso do asyncio no Windows nos testes do executor Local | Item técnico da sprint |
 
 ## Critérios
 

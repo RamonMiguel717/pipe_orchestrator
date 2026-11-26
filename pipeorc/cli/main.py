@@ -1,0 +1,586 @@
+"""CLI `pipeorc` — comandos do ADR-0011 (Sprint 0). Textos em pt-BR via catálogo."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import webbrowser
+from pathlib import Path
+from typing import Annotated, Any
+
+import typer
+from rich.console import Console
+from rich.markup import escape
+from rich.table import Table
+
+import pipeorc
+from pipeorc.config import Settings, load_settings
+from pipeorc.i18n import t
+from pipeorc.sdk.client import ApiClient, ApiClientError, ServerUnavailable
+
+app = typer.Typer(
+    name="pipeorc",
+    help=t("cli.help"),
+    no_args_is_help=True,
+    add_completion=False,
+    rich_markup_mode="rich",
+)
+server_app = typer.Typer(help=t("cli.server.help"), no_args_is_help=True)
+ir_app = typer.Typer(help=t("cli.ir.help"), no_args_is_help=True)
+app.add_typer(server_app, name="server")
+app.add_typer(ir_app, name="ir")
+
+console = Console()
+err_console = Console(stderr=True)
+
+EXIT_OK, EXIT_FAIL, EXIT_USAGE, EXIT_NO_SERVER = 0, 1, 2, 3
+TERMINAL_RUN = {"SUCCESS", "FAILED", "CANCELLED"}
+STATE_STYLE = {
+    "SUCCESS": "green",
+    "FAILED": "red",
+    "SKIPPED": "yellow",
+    "CANCELLED": "magenta",
+    "RUNNING": "cyan",
+    "QUEUED": "blue",
+    "RETRY_WAIT": "yellow",
+    "PENDING": "white",
+}
+
+HomeOpt = Annotated[Path | None, typer.Option("--home", help=t("cli.opt.home"), envvar="PIPEORC_HOME")]
+JsonOpt = Annotated[bool, typer.Option("--json", help=t("cli.opt.json"))]
+ServerOpt = Annotated[str | None, typer.Option("--server", help=t("cli.opt.server"))]
+TokenOpt = Annotated[str | None, typer.Option("--token", help=t("cli.opt.token"), envvar="PIPEORC_TOKEN")]
+
+
+# ---------------------------------------------------------------------------- utilidades
+def _settings(home: Path | None) -> Settings:
+    return load_settings(home)
+
+
+def _client(home: Path | None, server: str | None, token: str | None) -> ApiClient:
+    s = _settings(home)
+    return ApiClient(server or s.base_url, token or s.token)
+
+
+def _fail(message: str, code: int = EXIT_FAIL) -> None:
+    err_console.print(f"[red]{message}[/red]")
+    raise typer.Exit(code)
+
+
+def _handle(exc: Exception) -> None:
+    if isinstance(exc, ServerUnavailable):
+        _fail(t("cli.err.no_server"), EXIT_NO_SERVER)
+    if isinstance(exc, ApiClientError):
+        lines = [f"{exc.message} (código {exc.code})"]
+        for d in exc.details:
+            lines.append(f"  - {d.get('field', '')}: {d.get('message', '')}")
+        _fail("\n".join(lines), EXIT_FAIL)
+    raise exc
+
+
+def _style(state: str) -> str:
+    return f"[{STATE_STYLE.get(state, 'white')}]{state}[/]"
+
+
+def _print_json(data: Any) -> None:
+    console.print_json(json.dumps(data, ensure_ascii=False, default=str))
+
+
+def _version_callback(value: bool) -> None:
+    if value:
+        console.print(f"pipeorc {pipeorc.__version__}")
+        raise typer.Exit()
+
+
+@app.callback()
+def _root(
+    version: Annotated[
+        bool, typer.Option("--version", callback=_version_callback, is_eager=True, help=t("cli.opt.version"))
+    ] = False,
+) -> None:
+    """pipeorc"""
+
+
+# ---------------------------------------------------------------------------- init / doctor / ui
+@app.command()
+def init(home: HomeOpt = None) -> None:
+    """Cria o diretório de dados, o config.toml com o token e o banco."""
+    from pipeorc.cli import local_ops
+
+    res = local_ops.do_init(home)
+    s = res.settings
+    if res.created:
+        console.print(t("init.created", home=s.home))
+        console.print(t("init.token", config=s.config_path, token=res.token))
+    else:
+        console.print(t("init.exists", home=s.home))
+    if res.sync_warning:
+        console.print(f"[yellow]{t('init.sync_warning', home=s.home)}[/yellow]")
+
+
+@app.command()
+def doctor(home: HomeOpt = None, as_json: JsonOpt = False) -> None:
+    """Diagnostica Python, diretório de dados, porta, Docker e o servidor."""
+    from pipeorc.cli import local_ops
+    from pipeorc.doctor import checks_as_dicts, run_checks
+
+    s = _settings(home)
+    checks = run_checks(s.home, s.host, s.port)
+    alive = local_ops.server_alive(s)
+    server_check: dict[str, Any] = {
+        "name": "server",
+        "status": "ok" if alive else "warn",
+        "message": t("cli.doctor.server_up", url=s.base_url, version=alive["version"])
+        if alive
+        else t("cli.doctor.server_down", url=s.base_url),
+        "data": {"alive": bool(alive)},
+    }
+    token_check: dict[str, Any] = {
+        "name": "token",
+        "status": "ok" if s.token else "warn",
+        "message": t("cli.doctor.token_ok") if s.token else t("cli.doctor.token_missing"),
+        "data": {},
+    }
+    rows = checks_as_dicts(checks) + [server_check, token_check]
+    if as_json:
+        _print_json(rows)
+        return
+    table = Table(title=t("cli.doctor.title"))
+    table.add_column("verificação")
+    table.add_column("status")
+    table.add_column("detalhe")
+    for row in rows:
+        color = {"ok": "green", "warn": "yellow", "error": "red"}[row["status"]]
+        table.add_row(row["name"], f"[{color}]{row['status']}[/{color}]", row["message"])
+    console.print(table)
+
+
+@app.command()
+def ui(home: HomeOpt = None, no_browser: Annotated[bool, typer.Option("--no-browser")] = False) -> None:
+    """Abre a interface web no navegador, já autenticada."""
+    s = _settings(home)
+    url = f"{s.base_url}/#token={s.token or ''}"
+    console.print(t("cli.ui.opening", url=s.base_url))
+    if not no_browser:
+        webbrowser.open(url)
+
+
+# ---------------------------------------------------------------------------- server
+@server_app.command("start")
+def server_start(
+    home: HomeOpt = None,
+    host: Annotated[str | None, typer.Option("--host")] = None,
+    port: Annotated[int | None, typer.Option("--port")] = None,
+    detach: Annotated[bool, typer.Option("--detach", "-d", help=t("cli.server.detach"))] = False,
+) -> None:
+    """Inicia o servidor local (primeiro plano, ou em segundo plano com --detach)."""
+    from pipeorc.cli import local_ops
+
+    s = load_settings(home, host=host, port=port)
+    if not s.config_path.exists():
+        _fail(t("cli.err.not_initialized", home=s.home), EXIT_USAGE)
+    if local_ops.server_alive(s):
+        console.print(t("cli.server.already", url=s.base_url))
+        return
+    if detach:
+        try:
+            pid = local_ops.start_detached(s)
+        except (RuntimeError, TimeoutError) as e:
+            _fail(str(e))
+        console.print(t("cli.server.started_detached", url=s.base_url, pid=pid))
+        return
+    console.print(t("cli.server.starting", url=s.base_url))
+    local_ops.start_foreground(s)
+
+
+@server_app.command("stop")
+def server_stop(home: HomeOpt = None) -> None:
+    """Para o servidor iniciado com --detach."""
+    from pipeorc.cli import local_ops
+
+    s = _settings(home)
+    if local_ops.stop_detached(s):
+        console.print(t("cli.server.stopped"))
+    else:
+        console.print(t("cli.server.no_pid"))
+        if local_ops.server_alive(s):
+            console.print(t("cli.server.still_running", url=s.base_url))
+
+
+@server_app.command("status")
+def server_status(home: HomeOpt = None, as_json: JsonOpt = False) -> None:
+    """Mostra se o servidor está respondendo."""
+    from pipeorc.cli import local_ops
+
+    s = _settings(home)
+    alive = local_ops.server_alive(s)
+    data = {
+        "url": s.base_url,
+        "alive": bool(alive),
+        "version": alive["version"] if alive else None,
+        "pid": local_ops.read_pid(s),
+    }
+    if as_json:
+        _print_json(data)
+        return
+    if alive:
+        console.print(t("cli.doctor.server_up", url=s.base_url, version=alive["version"]))
+    else:
+        console.print(t("cli.doctor.server_down", url=s.base_url))
+        raise typer.Exit(EXIT_NO_SERVER)
+
+
+# ---------------------------------------------------------------------------- register / pipelines / show
+def _discover(path: Path, python: str) -> dict[str, Any]:
+    proc = subprocess.run(
+        [python, "-m", "pipeorc.sdk.discovery", str(path)], capture_output=True, text=True, encoding="utf-8"
+    )
+    if proc.returncode == 3:
+        _fail(t("cli.register.tag_error", path=path, detail=proc.stderr.strip()))
+    if proc.returncode != 0:
+        _fail(t("cli.register.import_error", path=path, detail=proc.stderr.strip()[-2000:]))
+    return json.loads(proc.stdout)
+
+
+def _python_files(path: Path) -> list[Path]:
+    if path.is_dir():
+        return sorted(p for p in path.glob("*.py") if not p.name.startswith("_"))
+    return [path]
+
+
+@app.command()
+def register(
+    paths: Annotated[list[Path], typer.Argument(help=t("cli.register.paths"))],
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Descobre as pipelines com tags nos arquivos e as registra no servidor."""
+    s = _settings(home)
+    results = []
+    try:
+        with _client(home, server, token) as api:
+            for path in paths:
+                for file in _python_files(path.resolve()):
+                    if not file.exists():
+                        _fail(t("cli.register.missing", path=file), EXIT_USAGE)
+                    found = _discover(file, s.local_python)
+                    for warning in found["warnings"]:
+                        err_console.print(f"[yellow]{t('cli.register.warning', text=warning)}[/yellow]")
+                    for ir in found["pipelines"]:
+                        res = api.register(ir)
+                        results.append(res)
+                        if not as_json:
+                            name = res["pipeline"]["name"]
+                            key = "cli.register.created" if res["created"] else "cli.register.unchanged"
+                            console.print(t(key, name=name, version=res["version"]["number"], file=file.name))
+                            if res.get("diff"):
+                                d = res["diff"]
+                                console.print(
+                                    t(
+                                        "cli.register.diff",
+                                        added=d["added"],
+                                        removed=d["removed"],
+                                        changed=d["changed"],
+                                    )
+                                )
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(results)
+    elif not results:
+        _fail(t("cli.register.none"), EXIT_USAGE)
+
+
+@app.command()
+def pipelines(
+    home: HomeOpt = None, server: ServerOpt = None, token: TokenOpt = None, as_json: JsonOpt = False
+) -> None:
+    """Lista as pipelines registradas."""
+    try:
+        with _client(home, server, token) as api:
+            items = api.list_pipelines()
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(items)
+        return
+    if not items:
+        console.print(t("cli.pipelines.empty"))
+        return
+    table = Table(title=t("cli.pipelines.title"))
+    for col in ("nome", "versão", "origem", "agendamento", "descrição"):
+        table.add_column(col)
+    for p in items:
+        table.add_row(
+            p["name"], str(p["latest_version"]), p["source_kind"], p.get("schedule") or "-", p["description"]
+        )
+    console.print(table)
+
+
+@app.command()
+def show(
+    name: str,
+    version: Annotated[int | None, typer.Option("--version", "-v")] = None,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Detalha uma pipeline: tarefas, tipos, dependências inferidas, executores e parâmetros."""
+    try:
+        with _client(home, server, token) as api:
+            pipe = api.get_pipeline(name)
+            number = version or pipe["latest_version"]
+            ir = api.version_ir(name, number)
+            versions = api.versions(name)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json({"pipeline": pipe, "version": number, "ir": ir, "versions": versions})
+        return
+    console.print(f"[bold]{pipe['name']}[/bold] v{number}  ({pipe['source_kind']})  {pipe['description']}")
+    if ir["pipeline"].get("schedule"):
+        console.print(t("cli.show.schedule", cron=ir["pipeline"]["schedule"]["cron"]))
+    if ir["pipeline"].get("params"):
+        console.print(t("cli.show.params", params=json.dumps(ir["pipeline"]["params"], ensure_ascii=False)))
+    table = Table(title=t("cli.show.tasks"))
+    for col in ("tarefa", "tipo", "dados ←", "ordem ←", "executor", "parâmetros"):
+        table.add_column(col)
+    for tk in ir["tasks"]:
+        data = ", ".join(f"{k}←{v}" for k, v in tk["inputs"].items()) or "-"
+        order = ", ".join(tk["after"]) or "-"
+        ex = tk["executor"]["kind"] + (f" ({tk['executor']['image']})" if tk["executor"].get("image") else "")
+        table.add_row(
+            tk["id"],
+            tk["type"],
+            data,
+            order,
+            ex,
+            json.dumps(tk["params"], ensure_ascii=False) if tk["params"] else "-",
+        )
+    console.print(table)
+    console.print(t("cli.show.versions", numbers=", ".join(str(v["number"]) for v in versions)))
+
+
+# ---------------------------------------------------------------------------- run / runs / logs
+def _parse_params(items: list[str]) -> dict[str, Any]:
+    params: dict[str, Any] = {}
+    for item in items:
+        if "=" not in item:
+            _fail(t("cli.run.bad_param", item=item), EXIT_USAGE)
+        k, _, v = item.partition("=")
+        try:
+            params[k] = json.loads(v)
+        except json.JSONDecodeError:
+            params[k] = v
+    return params
+
+
+def _watch(api: ApiClient, run_id: str) -> str:
+    """Acompanha um run por SSE e devolve o estado final."""
+    final = None
+    try:
+        for ev in api.run_events(run_id, include_logs=True):
+            if ev.event == "log":
+                p = ev.json()
+                console.print(f"  [dim]{escape(p['task_id'])}[/dim] │ {escape(p['line'])}", highlight=False)
+            elif ev.event == "task.state":
+                p = ev.json()
+                err = p.get("error")
+                suffix = f"  [red]{escape(err)}[/red]" if err and p["state"] != "RUNNING" else ""
+                console.print(f"{escape('[' + p['task_id'] + ']')} {_style(p['state'])}{suffix}")
+            elif ev.event == "run.state":
+                p = ev.json()
+                if p["state"] in TERMINAL_RUN:
+                    final = p["state"]
+                    break
+    except KeyboardInterrupt:
+        console.print(t("cli.run.detached", run_id=run_id))
+        raise typer.Exit(EXIT_FAIL) from None
+    if final is None:
+        final = api.get_run(run_id)["state"]
+    return final
+
+
+@app.command()
+def run(
+    name: str,
+    param: Annotated[list[str] | None, typer.Option("--param", "-p", help=t("cli.run.param"))] = None,
+    version: Annotated[int | None, typer.Option("--version", "-v")] = None,
+    watch: Annotated[bool, typer.Option("--watch", "-w", help=t("cli.run.watch"))] = False,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Dispara um run. Com --watch acompanha estados e logs e sai com 0 (sucesso) ou 1 (falha)."""
+    params = _parse_params(param or [])
+    try:
+        with _client(home, server, token) as api:
+            created = api.create_run(name, params, version, trigger="manual")
+            run_id = created["id"]
+            if not watch:
+                if as_json:
+                    _print_json(created)
+                else:
+                    console.print(t("cli.run.created", run_id=run_id, name=name))
+                return
+            console.print(t("cli.run.watching", run_id=run_id, name=name))
+            final = _watch(api, run_id)
+            data = api.get_run(run_id)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(data)
+    else:
+        console.print(t("cli.run.finished", state=_style(final), run_id=run_id))
+        if data.get("error"):
+            console.print(f"[red]{data['error']}[/red]")
+    raise typer.Exit(EXIT_OK if final == "SUCCESS" else EXIT_FAIL)
+
+
+@app.command()
+def runs(
+    pipeline: Annotated[str | None, typer.Option("--pipeline")] = None,
+    state: Annotated[str | None, typer.Option("--state")] = None,
+    limit: Annotated[int, typer.Option("--limit")] = 20,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Lista os runs mais recentes."""
+    try:
+        with _client(home, server, token) as api:
+            page = api.list_runs(pipeline=pipeline, state=state, limit=limit)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(page)
+        return
+    table = Table(title=t("cli.runs.title"))
+    for col in ("run", "pipeline", "estado", "gatilho", "criado em", "terminado em"):
+        table.add_column(col)
+    for r in page["items"]:
+        table.add_row(
+            r["id"],
+            r["pipeline_name"],
+            _style(r["state"]),
+            r["trigger"],
+            r["created_at"] or "-",
+            r["finished_at"] or "-",
+        )
+    console.print(table)
+    if page.get("next_cursor"):
+        console.print(t("cli.runs.more", cursor=page["next_cursor"]))
+
+
+@app.command()
+def logs(
+    run_id: str,
+    task: Annotated[str | None, typer.Argument()] = None,
+    attempt: Annotated[int | None, typer.Option("--attempt", "-a")] = None,
+    tail: Annotated[int | None, typer.Option("--tail", "-n")] = None,
+    follow: Annotated[bool, typer.Option("--follow", "-f")] = False,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Mostra os logs de uma tarefa (ou de todas) de um run; --follow acompanha em tempo real."""
+    try:
+        with _client(home, server, token) as api:
+            data = api.get_run(run_id)
+            tasks = [tk for tk in data["tasks"] if task is None or tk["task_id"] == task]
+            if task is not None and not tasks:
+                _fail(t("api.not_found.task", task_id=task, run_id=run_id))
+            for tk in tasks:
+                if not tk["attempts"]:
+                    console.print(t("cli.logs.no_attempts", task=tk["task_id"], state=tk["state"]))
+                    continue
+                n = attempt or tk["attempts"][-1]["number"]
+                console.rule(f"{tk['task_id']} (tentativa {n}) {_style(tk['state'])}")
+                if follow and tk["state"] not in {"SUCCESS", "FAILED", "SKIPPED", "CANCELLED"}:
+                    for ev in api.log_stream(run_id, tk["task_id"], n):
+                        if ev.event == "log.snapshot":
+                            console.print(ev.data, markup=False, highlight=False)
+                        elif ev.event == "log":
+                            console.print(ev.json()["line"], markup=False, highlight=False)
+                        elif ev.event == "end":
+                            break
+                else:
+                    console.print(
+                        api.logs(run_id, tk["task_id"], n, tail=tail), markup=False, highlight=False, end=""
+                    )
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+
+
+# ---------------------------------------------------------------------------- ir / export / import
+@ir_app.command("schema")
+def ir_schema() -> None:
+    """Imprime o JSON Schema da definição de pipeline (IR)."""
+    from pipeorc.ir import PipelineIR
+
+    console.print_json(json.dumps(PipelineIR.json_schema(), ensure_ascii=False))
+
+
+@app.command()
+def export(
+    name: str,
+    fmt: Annotated[str, typer.Option("--format", "-f")] = "yaml",
+    output: Annotated[Path | None, typer.Option("--output", "-o")] = None,
+    version: Annotated[int | None, typer.Option("--version", "-v")] = None,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Exporta a definição de uma pipeline em YAML (padrão) ou JSON."""
+    try:
+        with _client(home, server, token) as api:
+            text = api.export(name, fmt, version)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if output:
+        output.write_text(text, encoding="utf-8")
+        console.print(t("cli.export.saved", path=output))
+    else:
+        sys.stdout.write(text if text.endswith("\n") else text + "\n")
+
+
+@app.command("import")
+def import_(
+    file: Path,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Importa uma definição de pipeline (YAML ou JSON) e a registra como nova versão."""
+    from pydantic import ValidationError
+
+    from pipeorc.ir import PipelineIR, canonical_dict, from_yaml
+    from pipeorc.ir.errors import validation_details
+
+    if not file.exists():
+        _fail(t("cli.register.missing", path=file), EXIT_USAGE)
+    text = file.read_text(encoding="utf-8")
+    try:
+        ir = PipelineIR.model_validate_json(text) if file.suffix == ".json" else from_yaml(text)
+    except ValidationError as e:
+        problems = "\n".join(f"  - {d['field']}: {d['message']}" for d in validation_details(e))
+        _fail(t("cli.import.invalid", path=file) + "\n" + problems)
+    except Exception as e:  # noqa: BLE001 - YAML malformado
+        _fail(t("cli.import.invalid", path=file) + f"\n  {e}")
+    try:
+        with _client(home, server, token) as api:
+            res = api.register(canonical_dict(ir))
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    key = "cli.register.created" if res["created"] else "cli.register.unchanged"
+    console.print(t(key, name=res["pipeline"]["name"], version=res["version"]["number"], file=file.name))
+
+
+if __name__ == "__main__":
+    app()

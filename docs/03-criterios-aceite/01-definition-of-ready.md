@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |---|---|
-| Status | `Em validação` — Gate 3 |
-| Versão | 0.1 |
+| Status | `Aprovado` — Gate 3 em 2026-11-23 |
+| Versão | 1.0 |
 | Data | 2026-11-22 |
 
 A DoR diz o que um **item** precisa ter para entrar numa sprint e o que uma **sprint** precisa ter para começar. Evita começar a codificar algo que ainda depende de decisão.

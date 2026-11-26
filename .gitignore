@@ -11,21 +11,26 @@ build/
 .mypy_cache/
 htmlcov/
 .coverage
+coverage.xml
 
 # Spikes (código descartável): ambiente e saídas geradas
 spikes/.venv/
 spikes/**/ir_*.json
 spikes/**/ir_*.yaml
 
-# Node / interface web
-node_modules/
+# Interface web
+web/node_modules/
 web/dist/
+web/test-results/
+web/playwright-report/
+pipeorc/server/static/
 
 # Dados locais e segredos
 .env
 *.db
 *.db-wal
 *.db-shm
+.pipeorc-dev/
 
 # Sistema
 .DS_Store
