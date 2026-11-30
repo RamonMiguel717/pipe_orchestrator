@@ -2,6 +2,37 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Cada sprint tem a sua seção; entradas citam o ID do critério de aceite quando houver.
 
+## [0.2.0] — Sprint 2: agendamento, confiabilidade e segredos (2026-11-25 a 2026-11-30, gate aprovado em 2026-11-30)
+
+Antecipada antes da Sprint 1 por decisão do PO (Docker ainda não instalado).
+
+### Adicionado
+- Agendamentos cron com fuso: API `/schedules` (CRUD, prévia dos próximos disparos), CLI `pipeorc schedules`, interface; `schedule=` na tag `@pipeline` cria o agendamento habilitado (S2-01, S2-02).
+- Agendador com tique configurável, políticas de disparos perdidos (`skip`, `run_once`, `run_all`) e de sobreposição (`skip`, `queue`) (S2-03 a S2-05).
+- Limite de runs simultâneos por pipeline (`PATCH /pipelines/{ref}`, `pipeorc configure`) e limites globais respeitados sob carga (S2-05, S2-09).
+- Retries com backoff exponencial configurável e estado `RETRY_WAIT` visível; tempo limite por run (S2-06, S2-07).
+- Cancelamento de runs: `POST /runs/{id}:cancel`, `pipeorc runs cancel`, botão na interface (S2-08).
+- Recuperação após reinício: runs interrompidos marcados com o motivo, runs na fila reenviados (S2-10).
+- Cofre de segredos com Fernet: `pipeorc secrets`, `/secrets`, `secret("NOME")` no SDK; valor só por variável de ambiente e mascarado nos logs; run com segredo inexistente falha antes de começar (S2-11 a S2-14).
+- Tokens da API: `pipeorc token create/list/revoke/reset`, `/tokens` (S2-15).
+- Histórico por período (`since`/`until` na API, CLI e interface) e retenção com `pipeorc runs prune` e `[retention]` automática (S2-16, S2-17).
+- Campo `trigger` com o valor `schedule` para runs do agendador.
+- `.gitattributes` mantendo `*.sh` com quebra de linha LF.
+- `GET /events?pipeline=` aceita o nome da pipeline, além do id.
+
+### Alterado
+- A roda do mouse sobre o grafo rola a página em vez de mover o grafo; mover é por arraste e o zoom, pelos botões.
+- A CLI, ao receber 401, diz que o token foi recusado e indica `pipeorc token reset`.
+- A duração de um run que nunca começou aparece como "—", em vez do tempo que ele passou na fila.
+
+### Corrigido
+- Com `keep_failed_workdirs = false`, artefatos de tarefas bem-sucedidas eram apagados antes de a tarefa seguinte lê-los.
+- `pipeorc init` falharia ao encontrar um token revogado no `config.toml`.
+- Encerrar o servidor deixava processos de tarefas órfãos.
+- O runner aproveitava `PIPEORC_WORKDIR`, `PIPEORC_TASK_ID` e `PIPEORC_ARTIFACTS` herdados do ambiente, e a tarefa podia enxergar o diretório de outra tentativa.
+- `secret("NOME")` no corpo da `@pipeline` gerava o aviso falso de "chamada a função sem tag" no registro.
+- Ao entrar na fila para uma nova tentativa, a tarefa ainda exibia o erro da tentativa anterior.
+
 ## [0.1.0] — Sprint 0: esqueleto andante (2026-11-23 a 2026-11-25, gate aprovado em 2026-11-25)
 
 ### Adicionado

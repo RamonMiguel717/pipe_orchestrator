@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import pathlib
 import time
+import tomllib
 
 import pytest
 import yaml
@@ -49,7 +50,11 @@ def test_help_lists_commands_in_ptbr():
         assert cmd in r.output, cmd
     assert "Orquestrador" in r.output
     v = _cli("--version")
-    assert v.exit_code == 0 and "pipeorc 0.1.0" in v.output
+    root = pathlib.Path(__file__).resolve().parents[2]
+    expected = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    web = json.loads((root / "web" / "package.json").read_text(encoding="utf-8"))["version"]
+    assert v.exit_code == 0 and f"pipeorc {expected}" in v.output
+    assert web == expected, "versão da interface diferente da do pacote"
 
 
 def test_init_twice_and_doctor_json(tmp_path, monkeypatch):

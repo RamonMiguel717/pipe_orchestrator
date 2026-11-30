@@ -26,8 +26,11 @@ class PipelineOut(BaseModel):
     created_at: str | None
     updated_at: str | None
     latest_version: int | None
-    schedule: str | None = None
+    schedule: str | None = Field(None, description="cron do schedule= da definição (versão atual)")
     params: dict[str, Any] = Field(default_factory=dict)
+    max_parallel_runs: int = 1
+    schedules_enabled: int = 0
+    next_fire_at: str | None = Field(None, description="próximo disparo entre os agendamentos habilitados")
 
     @classmethod
     def from_model(cls, p: Pipeline) -> PipelineOut:
@@ -38,6 +41,8 @@ class PipelineOut(BaseModel):
             ir = repo.load_ir(latest)
             schedule = ir.pipeline.schedule.cron if ir.pipeline.schedule else None
             params = ir.pipeline.params
+        enabled = [s for s in p.schedules if s.enabled and s.next_fire_at is not None]
+        next_fire = min((s.next_fire_at for s in enabled if s.next_fire_at), default=None)
         return cls(
             id=p.id,
             name=p.name,
@@ -48,7 +53,105 @@ class PipelineOut(BaseModel):
             latest_version=latest.number if latest else None,
             schedule=schedule,
             params=params,
+            max_parallel_runs=p.max_parallel_runs,
+            schedules_enabled=len(enabled),
+            next_fire_at=repo.iso(next_fire),
         )
+
+
+class PipelinePatch(BaseModel):
+    max_parallel_runs: int | None = Field(None, ge=1, le=100)
+
+
+class ScheduleCreate(BaseModel):
+    pipeline: str = Field(description="id ou nome da pipeline")
+    cron: str = Field(description="expressão cron de 5 campos, ex.: '0 6 * * *'")
+    timezone: str = Field("local", description="fuso IANA (ex.: America/Sao_Paulo) ou 'local'")
+    enabled: bool = True
+    missed_policy: Literal["skip", "run_once", "run_all"] = "skip"
+    overlap_policy: Literal["skip", "queue"] = "skip"
+    max_catchup: int = Field(10, ge=1, le=1000)
+
+
+class SchedulePatch(BaseModel):
+    cron: str | None = None
+    timezone: str | None = None
+    enabled: bool | None = None
+    missed_policy: Literal["skip", "run_once", "run_all"] | None = None
+    overlap_policy: Literal["skip", "queue"] | None = None
+    max_catchup: int | None = Field(None, ge=1, le=1000)
+
+
+class ScheduleOut(BaseModel):
+    id: str
+    pipeline_id: str
+    pipeline_name: str
+    cron: str
+    timezone: str
+    enabled: bool
+    source: str
+    missed_policy: str
+    overlap_policy: str
+    max_catchup: int
+    next_fire_at: str | None
+    last_fire_at: str | None
+    last_skipped_at: str | None
+    skipped_count: int
+    upcoming: list[str] = Field(default_factory=list)
+    created_at: str | None
+    updated_at: str | None
+
+
+class SchedulePreview(BaseModel):
+    cron: str
+    timezone: str
+    upcoming: list[str]
+
+
+class SecretSet(BaseModel):
+    value: str = Field(min_length=1, max_length=65536)
+
+
+class SecretOut(BaseModel):
+    name: str
+    created_at: str | None
+    updated_at: str | None
+
+
+class TokenCreate(BaseModel):
+    label: str = Field("", max_length=200)
+
+
+class TokenOut(BaseModel):
+    id: str
+    label: str
+    created_at: str | None
+    last_used_at: str | None
+    revoked_at: str | None
+    current: bool = False
+
+
+class TokenCreated(TokenOut):
+    token: str = Field(description="valor do token; exibido só nesta resposta")
+
+
+class PruneRequest(BaseModel):
+    days: int | None = Field(None, ge=1, description="remove runs terminados há mais de N dias")
+    keep: int | None = Field(None, ge=0, description="mantém só os N runs mais recentes por pipeline")
+    dry_run: bool = False
+
+
+class PruneOut(BaseModel):
+    count: int
+    run_ids: list[str]
+    freed_bytes: int
+    dry_run: bool
+
+
+class CancelOut(BaseModel):
+    run_id: str
+    result: Literal["cancelled", "requested"]
+    state: str
 
 
 def version_out(v: PipelineVersion) -> VersionOut:
@@ -79,6 +182,7 @@ class RegisterResult(BaseModel):
     created: bool
     tasks: list[TaskSummary]
     diff: VersionDiff | None = None
+    schedule: ScheduleOut | None = Field(None, description="agendamento vindo do schedule= da definição")
 
 
 class RunCreate(BaseModel):

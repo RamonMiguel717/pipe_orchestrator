@@ -19,14 +19,44 @@ MESSAGES: dict[str, str] = {
     "api.no_route": "Rota não existe.",
     "ui.not_built": "interface não compilada; rode npm run build em web/",
     "api.export_format": "Formato de exportação inválido: '{fmt}'. Use 'yaml' ou 'json'.",
+    "api.not_found.schedule": "Agendamento '{schedule_id}' não encontrado.",
+    "api.not_found.secret": "Segredo '{name}' não encontrado.",
+    "api.not_found.token": "Token '{token_id}' não encontrado.",
+    "api.secret.bad_name": (
+        "Nome de segredo inválido: '{name}'. Use letras, números e '_', começando por letra ou '_'."
+    ),
+    "api.bad_moment": (
+        "Valor inválido para '{field}': '{value}'. Use data ISO, ex.: 2026-11-25 ou 2026-11-25T08:00."
+    ),
+    "api.prune.no_rule": (
+        "Informe days ou keep (ou configure [retention] no config.toml) para saber o que remover."
+    ),
+    "api.run.already_finished": "O run '{run_id}' já terminou ({state}); não há o que cancelar.",
+    # Agendamentos
+    "schedule.bad_cron": (
+        "Expressão cron inválida: '{cron}'. Use 5 campos (minuto hora dia mês dia-da-semana), "
+        "ex.: '0 6 * * *' para todo dia às 06:00."
+    ),
+    "schedule.bad_tz": (
+        "Fuso horário desconhecido: '{tz}'. Use um nome IANA, ex.: America/Sao_Paulo, ou 'local'."
+    ),
+    "schedule.bad_missed": "Política de disparos perdidos inválida: '{value}'. Aceitas: {accepted}.",
+    "schedule.bad_overlap": "Política de sobreposição inválida: '{value}'. Aceitas: {accepted}.",
     # Engine
     "engine.skipped_dependency": "pulada: a dependência '{dep}' terminou em {state}",
     "engine.timeout": "tempo limite de {seconds}s excedido",
     "engine.exit_code": "a tarefa terminou com código de saída {code}",
     "engine.protocol_error": "erro de protocolo do runner (código 2); veja o log",
-    "engine.secret_unsupported": (
-        "o parâmetro '{param}' referencia ${{secret:{name}}}; segredos chegam na Sprint 2"
+    "engine.secret_missing_one": "o segredo '{name}' não existe; crie com: pipeorc secrets set {name}",
+    "engine.secrets_missing": (
+        "o run não começou: segredo(s) inexistente(s): {names}. Crie com: pipeorc secrets set <NOME>"
     ),
+    "engine.cancelled": "cancelado a pedido",
+    "engine.run_timeout": "tempo limite do run ({seconds}s) excedido",
+    "engine.internal_error": "erro interno do engine; veja server.log",
+    "engine.tasks_failed": "tarefa(s) com falha: {tasks}",
+    "engine.interrupted": "run interrompido",
+    "engine.shutdown": "o servidor foi encerrado durante o run",
     "engine.param_missing": "o parâmetro '{param}' referencia ${{param:{name}}}, que a pipeline não define",
     "engine.server_restart": "o servidor foi reiniciado enquanto o run estava em execução",
     "engine.outputs_unreadable": "não foi possível ler outputs.json da tarefa a montante '{dep}'",
@@ -60,6 +90,10 @@ MESSAGES: dict[str, str] = {
     # CLI — mensagens
     "cli.err.no_server": (
         "Não foi possível falar com o servidor. Ele está rodando? Tente: pipeorc server start"
+    ),
+    "cli.err.unauthorized": (
+        "O servidor recusou o token (ausente, inválido ou revogado). "
+        "Para gerar um token novo para a CLI desta máquina: pipeorc token reset"
     ),
     "cli.err.not_initialized": "Diretório de dados não inicializado em {home}. Rode: pipeorc init",
     "cli.doctor.title": "Diagnóstico",
@@ -100,4 +134,61 @@ MESSAGES: dict[str, str] = {
     "cli.logs.no_attempts": "{task}: sem tentativas (estado {state})",
     "cli.export.saved": "Definição salva em {path}",
     "cli.import.invalid": "Definição inválida em {path}:",
+    # CLI — Sprint 2
+    "cli.runs.help": "Lista, cancela e limpa runs.",
+    "cli.runs.since": "Só runs criados a partir desta data (ISO, ex.: 2026-11-25).",
+    "cli.runs.until": "Só runs criados antes desta data (ISO).",
+    "cli.runs.cancelled": "Run {run_id} cancelado (estava na fila).",
+    "cli.runs.cancel_requested": (
+        "Cancelamento do run {run_id} solicitado; as tarefas em andamento serão interrompidas."
+    ),
+    "cli.prune.days": "Remove runs terminados há mais de N dias.",
+    "cli.prune.keep": "Mantém só os N runs mais recentes de cada pipeline.",
+    "cli.prune.dry_run": "Só mostra o que seria removido.",
+    "cli.prune.would": "Seriam removidos {count} run(s), liberando {size}. Nada foi apagado (--dry-run).",
+    "cli.prune.done": "{count} run(s) removido(s), {size} liberados.",
+    "cli.configure.max_parallel": "Quantos runs desta pipeline podem rodar ao mesmo tempo (padrão 1).",
+    "cli.configure.nothing": "Nada para ajustar. Use, por exemplo: --max-parallel-runs 2",
+    "cli.configure.done": "{name}: até {max_parallel_runs} run(s) simultâneo(s).",
+    "cli.schedules.help": "Cria, lista, habilita, desabilita e remove agendamentos cron.",
+    "cli.schedules.empty": 'Nenhum agendamento. Crie com: pipeorc schedules add <pipeline> "0 6 * * *"',
+    "cli.schedules.title": "Agendamentos",
+    "cli.schedules.source.definition": "definição",
+    "cli.schedules.source.manual": "manual",
+    "cli.schedules.cron": 'Expressão cron de 5 campos, entre aspas. Ex.: "0 6 * * *" (todo dia às 06:00).',
+    "cli.schedules.tz": "Fuso IANA (ex.: America/Sao_Paulo) ou 'local' (padrão).",
+    "cli.schedules.missed": "Disparos perdidos com o servidor desligado: skip (padrão), run_once ou run_all.",
+    "cli.schedules.overlap": "Se o run anterior ainda roda: skip (padrão) ou queue.",
+    "cli.schedules.disabled": "Cria o agendamento desabilitado.",
+    "cli.schedules.created": "Agendamento {id} criado para {pipeline}: {cron}",
+    "cli.schedules.upcoming": "próximos disparos (UTC): {fires}",
+    "cli.schedules.enabled": "Agendamento {id} habilitado; próximo disparo (UTC): {next}",
+    "cli.schedules.disabled_done": "Agendamento {id} desabilitado.",
+    "cli.schedules.removed": "Agendamento {id} removido.",
+    "cli.secrets.help": "Guarda segredos cifrados para usar nas tarefas com ${secret:NOME}.",
+    "cli.secrets.value": (
+        "Valor do segredo (evite: fica no histórico do terminal; prefira o pedido interativo)."
+    ),
+    "cli.secrets.stdin": "Lê o valor da entrada padrão.",
+    "cli.secrets.prompt": "Valor de {name}",
+    "cli.secrets.empty": "O valor do segredo não pode ser vazio.",
+    "cli.secrets.created": "Segredo {name} criado.",
+    "cli.secrets.updated": "Segredo {name} atualizado.",
+    "cli.secrets.none": "Nenhum segredo. Crie com: pipeorc secrets set NOME",
+    "cli.secrets.title": "Segredos (só os nomes)",
+    "cli.secrets.removed": "Segredo {name} removido.",
+    "cli.token.help": "Cria, lista e revoga tokens da API; reset recupera o acesso da CLI.",
+    "cli.token.all": "Inclui tokens revogados.",
+    "cli.token.created": "Token {id} criado. Guarde o valor agora; ele não será mostrado de novo:\n  {token}",
+    "cli.token.title": "Tokens da API",
+    "cli.token.current": "em uso",
+    "cli.token.revoked": "Token {id} revogado.",
+    "cli.token.revoked_current": (
+        "Esse era o token em uso por esta CLI. Para recuperar o acesso: pipeorc token reset"
+    ),
+    "cli.token.reset": "Novo token da CLI gravado em {config}:\n  {token}",
+    "cli.register.schedule_on": "  agendamento ativo ({cron}); próximo disparo (UTC): {next}",
+    "cli.register.schedule_off": (
+        "  agendamento ({cron}) desabilitado; habilite com: pipeorc schedules enable <id>"
+    ),
 }

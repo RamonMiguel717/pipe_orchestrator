@@ -44,7 +44,12 @@ def _untagged_call_warnings(module: Any, path: pathlib.Path) -> list[str]:
         tree = ast.parse(path.read_text(encoding="utf-8"))
     except (OSError, SyntaxError):
         return warnings
-    tagged = {name for name, obj in vars(module).items() if hasattr(obj, "__pipeorc_tag__")}
+    # funções com tag e auxiliares da biblioteca feitos para o corpo da pipeline (ex.: secret)
+    tagged = {
+        name
+        for name, obj in vars(module).items()
+        if hasattr(obj, "__pipeorc_tag__") or getattr(obj, "__pipeorc_helper__", False)
+    }
     pipelines = {
         f.__name__: f.__pipeorc_pipeline__["name"]  # type: ignore[attr-defined]
         for f in tags.registered_pipelines()

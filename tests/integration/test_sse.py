@@ -145,3 +145,26 @@ def test_run_events_stream_ends_with_terminal_state(live_server, client):
     events = _parse_sse(text)
     assert events[-1]["event"] == "end" and events[-1]["data"] == ["SUCCESS"]
     assert all(e.get("event") != "log" for e in events)
+
+
+def test_events_filter_accepts_pipeline_name(live_server, client):
+    register_ir(client, inline_pipeline("por_nome", SLOW))
+    pipe_id = client.get("/pipelines/por_nome").json()["id"]
+    run_id = client.post("/runs", json={"pipeline": "por_nome"}).json()["id"]
+    wait_run(client, run_id)
+    for ref in ("por_nome", pipe_id):
+        with httpx.stream(
+            "GET",
+            live_server.base_url + "/api/v1/events",
+            params={"pipeline": ref},
+            headers={"Authorization": f"Bearer {live_server.token}", "Last-Event-ID": "0"},
+            timeout=httpx.Timeout(10, read=10),
+        ) as resp:
+            buf = ""
+            for chunk in resp.iter_text():
+                buf += chunk
+                if _saw_run_success(buf):
+                    break
+        assert run_id in buf
+    missing = client.get("/events", params={"pipeline": "nao_existe"})
+    assert missing.status_code == 404

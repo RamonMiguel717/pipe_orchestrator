@@ -160,6 +160,54 @@ class ApiClient:
             "GET", f"/runs/{run_id}/tasks/{task_id}/attempts/{attempt}/logs", params=params
         ).text
 
+    def cancel_run(self, run_id: str) -> dict[str, Any]:
+        return self._json("POST", f"/runs/{run_id}:cancel")
+
+    def prune_runs(
+        self, *, days: int | None = None, keep: int | None = None, dry_run: bool = False
+    ) -> dict[str, Any]:
+        return self._json("POST", "/runs:prune", json={"days": days, "keep": keep, "dry_run": dry_run})
+
+    def patch_pipeline(self, ref: str, **changes: Any) -> dict[str, Any]:
+        return self._json("PATCH", f"/pipelines/{ref}", json=changes)
+
+    # -------------------------------------------------------------- agendamentos
+    def list_schedules(self, pipeline: str | None = None) -> list[dict[str, Any]]:
+        return self._json("GET", "/schedules", params={"pipeline": pipeline} if pipeline else None)
+
+    def create_schedule(self, body: dict[str, Any]) -> dict[str, Any]:
+        return self._json("POST", "/schedules", json=body)
+
+    def update_schedule(self, schedule_id: str, changes: dict[str, Any]) -> dict[str, Any]:
+        return self._json("PATCH", f"/schedules/{schedule_id}", json=changes)
+
+    def delete_schedule(self, schedule_id: str) -> None:
+        self._request("DELETE", f"/schedules/{schedule_id}")
+
+    def preview_schedule(self, cron: str, timezone: str = "local") -> dict[str, Any]:
+        return self._json("GET", "/schedules:preview", params={"cron": cron, "timezone": timezone})
+
+    # -------------------------------------------------------------- segredos e tokens
+    def set_secret(self, name: str, value: str) -> bool:
+        """Devolve True quando o segredo foi criado (False quando atualizado)."""
+        r = self._request("PUT", f"/secrets/{name}", json={"value": value})
+        return r.status_code == 201
+
+    def list_secrets(self) -> list[dict[str, Any]]:
+        return self._json("GET", "/secrets")
+
+    def delete_secret(self, name: str) -> None:
+        self._request("DELETE", f"/secrets/{name}")
+
+    def create_token(self, label: str = "") -> dict[str, Any]:
+        return self._json("POST", "/tokens", json={"label": label})
+
+    def list_tokens(self, include_revoked: bool = False) -> list[dict[str, Any]]:
+        return self._json("GET", "/tokens", params={"include_revoked": str(include_revoked).lower()})
+
+    def revoke_token(self, token_id: str) -> dict[str, Any]:
+        return self._json("POST", f"/tokens/{token_id}:revoke")
+
     # -------------------------------------------------------------- fluxos
     def stream(
         self, path: str, params: dict[str, Any] | None = None, last_event_id: int | None = None

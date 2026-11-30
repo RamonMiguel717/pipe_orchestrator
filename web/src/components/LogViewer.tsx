@@ -4,12 +4,15 @@ import type { SseEvent } from "../api/sse";
 import { isTerminal, type TaskRunOut } from "../api/types";
 import { useSse } from "../api/useSse";
 import { stateLabel, t } from "../i18n";
+import { attemptChipLabel, attemptDurationText } from "../utils/attempts";
 
 interface Props {
   runId: string;
   task: TaskRunOut;
   attempt: number;
   onSelectAttempt?: (number: number) => void;
+  /** Run ainda em andamento: durações de tentativas abertas contam até agora. */
+  live?: boolean;
 }
 
 function splitLines(text: string): string[] {
@@ -25,7 +28,7 @@ function splitLines(text: string): string[] {
  * devolve snapshot + end de imediato, então o mesmo caminho mostra o log final.
  * O componente deve ser montado com `key` = run:tarefa:tentativa para zerar o estado.
  */
-export function LogViewer({ runId, task, attempt, onSelectAttempt }: Props) {
+export function LogViewer({ runId, task, attempt, onSelectAttempt, live = false }: Props) {
   const [lines, setLines] = useState<string[]>([]);
   const [endState, setEndState] = useState<string | null>(null);
   const [autoScroll, setAutoScroll] = useState(true);
@@ -75,21 +78,41 @@ export function LogViewer({ runId, task, attempt, onSelectAttempt }: Props) {
         <div className="log-title">
           <strong>{t("logs.title", { task: task.task_id })}</strong>
           {task.attempts.length > 1 && onSelectAttempt ? (
-            <label className="log-attempt-select">
-              <span>{t("logs.attemptSelect")}</span>
-              <select value={attempt} onChange={(e) => onSelectAttempt(Number(e.target.value))}>
-                {task.attempts.map((a) => (
-                  <option key={a.number} value={a.number}>
-                    {t("logs.attempt", { number: a.number })} · {stateLabel(a.state)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="attempt-chips" role="group" aria-label={t("logs.attemptSelect")} data-testid="attempt-chips">
+              {task.attempts.map((a) => {
+                const selected = a.number === attempt;
+                return (
+                  <button
+                    key={a.number}
+                    type="button"
+                    className={`attempt-chip state-${a.state.toLowerCase()}${selected ? " selected" : ""}`}
+                    aria-pressed={selected}
+                    onClick={() => onSelectAttempt(a.number)}
+                    title={a.error ?? undefined}
+                    data-testid={`attempt-chip-${a.number}`}
+                    data-state={a.state}
+                  >
+                    <span className="attempt-chip-label">{attemptChipLabel(a)}</span>
+                    <span className="attempt-chip-duration">{attemptDurationText(a, live)}</span>
+                  </button>
+                );
+              })}
+            </div>
           ) : (
-            attempt > 0 && <span className="muted">{t("logs.attempt", { number: attempt })}</span>
+            attempt > 0 && (
+              <span className="muted">
+                {t("logs.attempt", { number: attempt })}
+                {attemptInfo && <> · {attemptDurationText(attemptInfo, live)}</>}
+              </span>
+            )
           )}
         </div>
         <div className="log-status">
+          {task.state === "RETRY_WAIT" && (
+            <span className="badge state-retry_wait" data-testid="log-retry-wait">
+              {t("logs.retryWait", { next: task.attempts.length + 1, max: task.max_attempts })}
+            </span>
+          )}
           {sse.status === "error" && sse.error ? (
             <span className="error-inline" role="alert">
               {t("logs.error", { message: sse.error })}

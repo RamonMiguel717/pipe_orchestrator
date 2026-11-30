@@ -6,6 +6,7 @@ do usuário que faz `from pipeorc import step`.
 """
 
 from pipeorc.sdk.errors import TagError
+from pipeorc.sdk.secrets import secret
 from pipeorc.sdk.tags import (
     branch,
     container,
@@ -19,7 +20,7 @@ from pipeorc.sdk.tags import (
     wait,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "TagError",
@@ -30,6 +31,7 @@ __all__ = [
     "load",
     "notify",
     "pipeline",
+    "secret",
     "step",
     "test",
     "transform",

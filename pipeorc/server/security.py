@@ -32,4 +32,5 @@ def require_token(request: Request, session: Session = Depends(get_session)) -> 
     if token is None:
         raise ApiError(401, "unauthorized", t("api.unauthorized"))
     repo.touch_token(session, token)
+    request.state.token_id = token.id
     return token.principal_id

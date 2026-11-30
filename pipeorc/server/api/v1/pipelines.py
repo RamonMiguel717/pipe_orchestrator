@@ -10,13 +10,17 @@ from pipeorc.ir import PipelineIR, canonical_dict, to_yaml
 from pipeorc.server.api.errors import ApiError
 from pipeorc.server.api.schemas import (
     PipelineOut,
+    PipelinePatch,
     RegisterResult,
     VersionDiff,
     VersionOut,
     ir_task_summaries,
     version_out,
 )
+from pipeorc.server.api.v1.schedules import schedule_out
 from pipeorc.server.deps import get_session
+from pipeorc.server.scheduler import cron
+from pipeorc.server.services import schedules as schedule_service
 from pipeorc.server.storage import repo
 from pipeorc.server.storage.models import Pipeline
 
@@ -45,6 +49,16 @@ def _diff(previous: PipelineIR | None, current: PipelineIR) -> VersionDiff | Non
 
 @router.post("/pipelines:register", response_model=RegisterResult, status_code=201)
 def register(ir: PipelineIR, session: Session = Depends(get_session)) -> RegisterResult:
+    if ir.pipeline.schedule is not None:
+        try:
+            cron.validate(ir.pipeline.schedule.cron, cron.LOCAL_TZ)
+        except cron.ScheduleError as e:
+            raise ApiError(
+                422,
+                "ir_invalid",
+                t("api.ir_invalid"),
+                [{"field": "pipeline.schedule.cron", "message": str(e)}],
+            ) from None
     project = repo.default_project(session)
     existing = repo.get_pipeline(session, project.id, ir.pipeline.name)
     previous = None
@@ -53,6 +67,10 @@ def register(ir: PipelineIR, session: Session = Depends(get_session)) -> Registe
         if latest is not None:
             previous = repo.load_ir(latest)
     pipe, version, created = repo.register_pipeline(session, project.id, ir)
+    pipe = _get(session, pipe.id)
+    sch = schedule_service.sync_from_definition(
+        session, pipe, repo.load_ir(repo.latest_version(pipe) or version)
+    )
     session.commit()
     pipe = _get(session, pipe.id)
     return RegisterResult(
@@ -61,7 +79,17 @@ def register(ir: PipelineIR, session: Session = Depends(get_session)) -> Registe
         created=created,
         tasks=ir_task_summaries(ir),
         diff=_diff(previous, ir) if created else None,
+        schedule=schedule_out(sch) if sch is not None else None,
     )
+
+
+@router.patch("/pipelines/{ref}", response_model=PipelineOut)
+def patch_pipeline(ref: str, body: PipelinePatch, session: Session = Depends(get_session)) -> PipelineOut:
+    pipe = _get(session, ref)
+    if body.max_parallel_runs is not None:
+        pipe.max_parallel_runs = body.max_parallel_runs
+    session.commit()
+    return PipelineOut.from_model(_get(session, pipe.id))
 
 
 @router.get("/pipelines", response_model=list[PipelineOut])

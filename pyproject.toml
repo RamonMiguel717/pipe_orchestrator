@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pipeorc"
-version = "0.1.0"
+version = "0.2.0"
 description = "Orquestrador de pipelines local-first: tags no código ou blocos no app, execução local ou em Docker, API aberta. (pipeorc é o identificador técnico provisório.)"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -19,6 +19,9 @@ dependencies = [
   "typer>=0.12",
   "pyyaml>=6.0",
   "tomli-w>=1.0",
+  "cryptography>=42",
+  "croniter>=2.0",
+  "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]

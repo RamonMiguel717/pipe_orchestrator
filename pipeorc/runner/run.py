@@ -20,6 +20,18 @@ from pathlib import Path
 from typing import Any
 
 EXIT_OK, EXIT_TASK_ERROR, EXIT_PROTOCOL = 0, 1, 2
+SECRET_ENV_PREFIX = "PIPEORC_SECRET_"
+
+
+def _resolve_secret(value: Any) -> Any:
+    """`{"$secret": "NOME"}` no task.json vira o valor da variável PIPEORC_SECRET_NOME (S2-12)."""
+    if isinstance(value, dict) and set(value) == {"$secret"}:
+        name = value["$secret"]
+        try:
+            return os.environ[SECRET_ENV_PREFIX + name]
+        except KeyError:
+            raise ProtocolError(f"o segredo '{name}' não foi entregue à tarefa") from None
+    return value
 
 
 class ProtocolError(Exception):
@@ -136,14 +148,15 @@ def run(workdir: Path) -> int:
         raise ProtocolError("task.json sem 'code'")
 
     os.chdir(project_dir if project_dir and project_dir.exists() else workdir)
-    os.environ.setdefault("PIPEORC_TASK_ID", str(task.get("task_id", "")))
-    os.environ.setdefault("PIPEORC_WORKDIR", str(workdir))
-    os.environ.setdefault("PIPEORC_ARTIFACTS", str(workdir / "artifacts"))
+    # sempre sobrescreve: um valor herdado do ambiente do servidor apontaria para a tentativa errada
+    os.environ["PIPEORC_TASK_ID"] = str(task.get("task_id", ""))
+    os.environ["PIPEORC_WORKDIR"] = str(workdir)
+    os.environ["PIPEORC_ARTIFACTS"] = str(workdir / "artifacts")
     (workdir / "artifacts").mkdir(exist_ok=True)
 
     fn = _load_callable(code, project_dir, workdir)
     kwargs = {k: _resolve_input(v, run_dir) for k, v in inputs_raw.items()}
-    kwargs.update(task.get("params") or {})
+    kwargs.update({k: _resolve_secret(v) for k, v in (task.get("params") or {}).items()})
     # a função decorada executa de verdade fora do modo de construção
     result = fn(**kwargs)
     _write_output(result, workdir, run_dir)

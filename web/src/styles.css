@@ -269,6 +269,9 @@ h3 {
 .card-graph .card-body {
   padding: 0;
 }
+.card-tasks .card-body {
+  overflow-x: auto;
+}
 .grid-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -900,6 +903,425 @@ select:focus {
   border-top: 1px solid var(--border);
 }
 
+/* ---------- sprint 2: botões de perigo, diálogo ---------- */
+.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+.btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+.btn-danger-outline {
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+.btn-danger-outline:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+.btn-danger-text {
+  color: #b91c1c;
+}
+.btn-danger-text:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.dialog {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 22px 24px 18px;
+  width: min(460px, calc(100vw - 32px));
+  box-shadow: 0 20px 40px rgba(15, 23, 42, 0.18);
+  color: var(--text);
+  background: var(--surface);
+}
+.dialog::backdrop {
+  background: rgba(15, 23, 42, 0.45);
+}
+.dialog-title {
+  font-size: 17px;
+  margin-bottom: 8px;
+}
+.dialog-body {
+  color: var(--text-2);
+}
+.dialog-body p {
+  margin: 0 0 8px;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* ---------- agendamentos ---------- */
+.schedule-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.schedule-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  background: var(--surface);
+}
+.schedule-item.is-disabled {
+  background: var(--surface-2);
+}
+.schedule-item.is-disabled .schedule-cron {
+  color: var(--muted);
+}
+.schedule-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+.schedule-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.schedule-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.schedule-cron {
+  font-size: 14px;
+  font-weight: 600;
+  padding: 2px 8px;
+}
+.schedule-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+.preview-label {
+  color: var(--text-2);
+  font-weight: 500;
+}
+.fire-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.fire-list li {
+  background: var(--primary-soft);
+  color: var(--primary-hover);
+  border-radius: 6px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.schedule-item.is-disabled .fire-list li {
+  background: var(--surface);
+  color: var(--muted);
+}
+.schedule-facts {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  font-size: 12.5px;
+}
+.schedule-facts > div {
+  display: flex;
+  gap: 6px;
+}
+.schedule-facts dt {
+  color: var(--muted);
+}
+.schedule-facts dt::after {
+  content: ":";
+}
+.schedule-facts dd {
+  margin: 0;
+  font-weight: 500;
+}
+.schedule-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.schedule-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.schedule-buttons {
+  display: flex;
+  gap: 4px;
+}
+.schedule-source-definition {
+  background: #ede9fe;
+  color: #5b21b6;
+  border-color: #ddd6fe;
+}
+.schedule-source-manual {
+  background: #e0f2fe;
+  color: #075985;
+  border-color: #bae6fd;
+}
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  position: relative;
+}
+.switch input {
+  position: absolute;
+  z-index: 1;
+  opacity: 0;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  cursor: pointer;
+}
+.switch-track {
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  position: relative;
+  transition: background 0.15s;
+  flex-shrink: 0;
+}
+.switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.3);
+  transition: transform 0.15s;
+}
+.switch input:checked + .switch-track {
+  background: #16a34a;
+}
+.switch input:checked + .switch-track::after {
+  transform: translateX(16px);
+}
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.switch input:disabled + .switch-track {
+  opacity: 0.6;
+}
+
+.schedule-form {
+  border: 1px solid var(--primary-soft);
+  background: #f8fafc;
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+.schedule-item .schedule-form {
+  margin: 12px 0 0;
+}
+.form-title {
+  font-size: 14px;
+  margin-bottom: 10px;
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 20px;
+}
+.field-hint {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.field-hint.error-inline {
+  color: var(--danger);
+}
+.input-mono {
+  font-family: var(--mono) !important;
+}
+.field input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.cron-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip-button {
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+.chip-button:hover {
+  background: var(--primary-soft);
+  border-color: #bfdbfe;
+}
+.chip-button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.schedule-preview {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 42px;
+}
+.form-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.schedule-form .alert {
+  margin: 12px 0 0;
+}
+.schedule-form .alert-warn {
+  margin: 0 0 12px;
+}
+
+.inline-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.inline-form input {
+  font: inherit;
+  padding: 3px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.inline-form input:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.input-narrow {
+  width: 72px;
+}
+
+.schedule-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.schedule-cell-next {
+  font-weight: 500;
+}
+.schedule-cell-detail {
+  font-size: 12px;
+}
+
+/* ---------- tentativas (chips no visualizador de logs) ---------- */
+.attempt-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.attempt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.attempt-chip:hover {
+  background: var(--surface-2);
+}
+.attempt-chip:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.attempt-chip.state-failed {
+  color: #991b1b;
+  border-color: #fecaca;
+}
+.attempt-chip.state-success {
+  color: #166534;
+  border-color: #bbf7d0;
+}
+.attempt-chip.state-running {
+  color: #1e40af;
+  border-color: #bfdbfe;
+}
+.attempt-chip.state-cancelled {
+  color: #9a3412;
+  border-color: #fed7aa;
+}
+.attempt-chip.selected {
+  box-shadow: 0 0 0 2px var(--primary);
+  background: var(--primary-soft);
+}
+.attempt-chip-duration {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* ---------- filtro de período ---------- */
+.filter-period {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.filter-period-label {
+  font-weight: 600;
+  color: var(--text-2);
+}
+.filter-period .field input {
+  min-width: 0;
+}
+
 /* ---------- responsive ---------- */
 @media (max-width: 900px) {
   .grid-2,
@@ -916,6 +1338,15 @@ select:focus {
 @media (max-width: 640px) {
   .container {
     padding: 0 16px;
+  }
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+  .schedule-row {
+    flex-direction: column;
+  }
+  .schedule-actions {
+    align-items: flex-start;
   }
   .page-header {
     flex-direction: column;

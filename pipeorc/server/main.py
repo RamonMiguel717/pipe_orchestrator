@@ -22,6 +22,8 @@ from pipeorc.server.engine.manager import RunManager
 from pipeorc.server.events.bus import EventBus
 from pipeorc.server.executors import LocalExecutor
 from pipeorc.server.logging_setup import setup_logging
+from pipeorc.server.scheduler.loop import Scheduler
+from pipeorc.server.secrets import Vault
 from pipeorc.server.storage import repo
 from pipeorc.server.storage.db import make_engine, make_session_factory, run_migrations
 
@@ -43,19 +45,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         with factory() as session:
             repo.ensure_defaults(session)
             recovered = repo.mark_orphan_runs_failed(session, t("engine.server_restart"))
+            resubmit = repo.pending_run_ids(session)
             session.commit()
         if recovered:
             log.warning(t("server.recovered", count=recovered))
         bus = EventBus()
         bus.bind_loop(asyncio.get_running_loop())
+        vault = Vault(settings.secret_key_path)
         executors = {"local": LocalExecutor(settings.local_python)}
-        manager = RunManager(settings, factory, bus, executors)  # type: ignore[arg-type]
-        app.state.pipeorc = AppState(settings=settings, session_factory=factory, bus=bus, run_manager=manager)
+        manager = RunManager(settings, factory, bus, executors, vault)  # type: ignore[arg-type]
+        scheduler = Scheduler(settings, factory, bus, manager)
+        app.state.pipeorc = AppState(
+            settings=settings,
+            session_factory=factory,
+            bus=bus,
+            run_manager=manager,
+            scheduler=scheduler,
+            vault=vault,
+        )
+        for run_id in resubmit:  # runs que esperavam na fila antes do reinício (S2-10)
+            manager.submit(run_id)
         await manager.start()
+        await scheduler.start()
         log.info(t("server.started", host=settings.host, port=settings.port))
         try:
             yield
         finally:
+            await scheduler.stop()
             await manager.stop()
             bus.close()
             engine.dispose()

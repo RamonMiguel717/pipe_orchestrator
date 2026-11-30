@@ -26,6 +26,15 @@ Qualquer passo com `docker="imagem"` roda em contêiner com logs em tempo real; 
 | Débito D-6 | Medir cobertura do código executado em subprocesso | Item técnico da sprint |
 | Débito D-8 | Aviso do asyncio no Windows nos testes do executor Local | Item técnico da sprint |
 
+## Itens herdados da Sprint 2 (gate de 2026-11-30)
+
+| Origem | Item | Onde entra |
+|---|---|---|
+| Ressalva S2-12 | Segredos entregues ao executor Docker só por variável de ambiente do contêiner (`${secret:NOME}` em `params` e em `executor.env`), nunca em arquivo montado, IR ou resposta da API; mascaramento nos logs do contêiner | Junto com os critérios do executor Docker; teste de integração com Docker real |
+| Débito D-3 (situação) | `requirements-dev.lock` já foi regenerado na Sprint 2 com `cryptography`, `croniter` e `tzdata`; falta a separação execução/desenvolvimento | Item técnico da sprint |
+
+A ressalva S2-11 (permissão da chave do cofre em Linux) não depende de Docker: fecha quando houver CI em Linux (D-7, D-18).
+
 ## Critérios
 
 | ID | Bloco | Critério | Verificação | Status |

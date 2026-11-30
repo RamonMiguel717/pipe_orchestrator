@@ -1,0 +1,7 @@
+# Normaliza quebras de linha no repositório (LF) e mantém scripts de shell com LF também na cópia de trabalho,
+# para o Bash conseguir executá-los mesmo com core.autocrlf=true no Windows.
+* text=auto
+*.sh text eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.ico binary

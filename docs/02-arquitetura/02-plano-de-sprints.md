@@ -26,6 +26,8 @@ andante                    segredos│   de blocos       alertas, plugins    rem
 | 4 | Observabilidade, alertas, extensibilidade, `branch`/`wait` | B10 B13 B01 B09 | M | Sprints 2 e 3 |
 | 5 | Distribuição, operação e preparação para servidor remoto | B14 B08 B11 B12 | G | Sprint 4 |
 
+**Ordem executada (decisão do PO em 2026-11-25):** Sprint 0 → **Sprint 2** → Sprint 1 → Sprints 3 a 5. A Sprint 2 foi antecipada porque o Docker Desktop ainda não estava instalado (pendência A1); nenhuma das duas depende da outra.
+
 ## Sprint 0 — Esqueleto andante (P4)
 
 **Resultado demonstrável:** `pipeorc register exemplos/etl.py` seguido de `pipeorc run etl_vendas --watch` executa as tarefas localmente na ordem do grafo, com logs; a interface mostra a pipeline como blocos coloridos por tipo, a lista de runs e os logs de cada tarefa.

@@ -12,6 +12,12 @@ export type TaskState =
   | "CANCELLED";
 
 export const RUN_STATES: RunState[] = ["PENDING", "RUNNING", "SUCCESS", "FAILED", "CANCELLED"];
+/** Estados em que um run ainda pode ser cancelado (S2-08). */
+export const CANCELLABLE_STATES: ReadonlySet<string> = new Set(["PENDING", "RUNNING"]);
+
+export function isCancellable(state: string | undefined | null): boolean {
+  return state != null && CANCELLABLE_STATES.has(state);
+}
 export const TERMINAL_STATES: ReadonlySet<string> = new Set(["SUCCESS", "FAILED", "SKIPPED", "CANCELLED"]);
 
 export function isTerminal(state: string | undefined | null): boolean {
@@ -39,6 +45,76 @@ export interface PipelineOut {
   latest_version: number | null;
   schedule: string | null;
   params: Record<string, unknown>;
+  /** Runs desta pipeline que podem rodar ao mesmo tempo (os demais esperam na fila). */
+  max_parallel_runs: number;
+  /** Quantos agendamentos habilitados a pipeline tem. */
+  schedules_enabled: number;
+  /** Próximo disparo entre os agendamentos habilitados (ISO UTC) ou null. */
+  next_fire_at: string | null;
+}
+
+export interface PipelinePatch {
+  max_parallel_runs?: number;
+}
+
+export type MissedPolicy = "skip" | "run_once" | "run_all";
+export type OverlapPolicy = "skip" | "queue";
+export type ScheduleSource = "definition" | "manual";
+
+export const MISSED_POLICIES: MissedPolicy[] = ["skip", "run_once", "run_all"];
+export const OVERLAP_POLICIES: OverlapPolicy[] = ["skip", "queue"];
+
+export interface ScheduleOut {
+  id: string;
+  pipeline_id: string;
+  pipeline_name: string;
+  cron: string;
+  timezone: string;
+  enabled: boolean;
+  /** "definition" = veio do schedule= de @pipeline no código; "manual" = criado pela API/CLI/interface. */
+  source: ScheduleSource | string;
+  missed_policy: MissedPolicy | string;
+  overlap_policy: OverlapPolicy | string;
+  max_catchup: number;
+  next_fire_at: string | null;
+  last_fire_at: string | null;
+  last_skipped_at: string | null;
+  skipped_count: number;
+  /** Próximos disparos (ISO UTC); vazio quando desabilitado. */
+  upcoming: string[];
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface ScheduleCreate {
+  pipeline: string;
+  cron: string;
+  timezone?: string;
+  enabled?: boolean;
+  missed_policy?: MissedPolicy;
+  overlap_policy?: OverlapPolicy;
+  max_catchup?: number;
+}
+
+export interface SchedulePatch {
+  cron?: string;
+  timezone?: string;
+  enabled?: boolean;
+  missed_policy?: MissedPolicy;
+  overlap_policy?: OverlapPolicy;
+  max_catchup?: number;
+}
+
+export interface SchedulePreview {
+  cron: string;
+  timezone: string;
+  upcoming: string[];
+}
+
+export interface CancelOut {
+  run_id: string;
+  result: "cancelled" | "requested";
+  state: RunState | string;
 }
 
 export interface VersionOut {

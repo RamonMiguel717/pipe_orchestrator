@@ -98,3 +98,16 @@ async def test_health():
 
 async def _none() -> None:
     return None
+
+
+@pytest.mark.asyncio
+async def test_inherited_pipeorc_vars_do_not_leak_into_task(tmp_path, monkeypatch):
+    """Regressão: PIPEORC_WORKDIR herdado do ambiente do servidor apontava a tarefa para outra tentativa."""
+    monkeypatch.setenv("PIPEORC_WORKDIR", str(tmp_path / "tentativa-antiga"))
+    monkeypatch.setenv("PIPEORC_TASK_ID", "outra")
+    src = "import os\ndef s():\n    return [os.environ['PIPEORC_WORKDIR'], os.environ['PIPEORC_TASK_ID']]\n"
+    ctx = _prepare(tmp_path, src, "s")
+    result = await LocalExecutor().run(ctx, lambda _line: _none())
+    assert result.ok
+    workdir, task_id = json.loads((ctx.workdir / "outputs.json").read_text())
+    assert pathlib.Path(workdir).resolve() == ctx.workdir.resolve() and task_id == "s"

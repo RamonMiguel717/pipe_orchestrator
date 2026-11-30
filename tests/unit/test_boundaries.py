@@ -23,12 +23,14 @@ STDLIB_ONLY_FILES = [
     PKG / "sdk" / "tags.py",
     PKG / "sdk" / "errors.py",
     PKG / "sdk" / "messages.py",
+    PKG / "sdk" / "secrets.py",
     *sorted((PKG / "runner").glob("*.py")),
 ]
 STDLIB_ONLY_INTERNAL = {
     "pipeorc.sdk.tags",
     "pipeorc.sdk.errors",
     "pipeorc.sdk.messages",
+    "pipeorc.sdk.secrets",
     "pipeorc.sdk",
     "pipeorc.runner",
 }

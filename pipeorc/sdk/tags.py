@@ -23,6 +23,7 @@ from typing import Any
 
 from pipeorc.sdk import messages as msg
 from pipeorc.sdk.errors import TagError
+from pipeorc.sdk.secrets import SecretRef
 
 IR_VERSION = "0.1"
 TAGS: tuple[str, ...] = ("step", "test", "extract", "transform", "load", "notify", "branch", "wait")
@@ -186,6 +187,15 @@ class GraphBuilder:
         return StepRef(node)
 
 
+def _dev_values(args: tuple, kwargs: dict) -> tuple[tuple, dict]:
+    """Modo de desenvolvimento: `secret("X")` vira o valor da variável de ambiente."""
+
+    def conv(v: Any) -> Any:
+        return v.dev_value() if isinstance(v, SecretRef) else v
+
+    return tuple(conv(a) for a in args), {k: conv(v) for k, v in kwargs.items()}
+
+
 # ----------------------------------------------------------------------------- tags
 def _validate_common_options(tag: str, label: str, options: dict) -> None:
     if "name" in options and not (isinstance(options["name"], str) and _NAME_RE.match(options["name"])):
@@ -243,6 +253,7 @@ def _make_tag(tag: str) -> Callable[..., Any]:
                 b = _builder.get()
                 if b is None:
                     kwargs.pop("wait_for", None)
+                    args, kwargs = _dev_values(args, kwargs)
                     return f(*args, **kwargs)
                 return b.add(tag, f, args, kwargs, options)
 
@@ -298,6 +309,7 @@ def container(fn: Callable[..., Any] | None = None, /, **options: Any) -> Any:
             b = _builder.get()
             if b is None:
                 kwargs.pop("wait_for", None)
+                args, kwargs = _dev_values(args, kwargs)
                 return f(*args, **kwargs)
             return b.add("container", f, args, kwargs, opts)
 

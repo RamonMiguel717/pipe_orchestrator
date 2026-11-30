@@ -30,6 +30,18 @@ def explode():
 """
 
 
+@pytest.fixture(autouse=True)
+def _isolate_runner_env(monkeypatch):
+    """O runner em processo grava PIPEORC_* e muda o diretório atual: tudo volta ao fim de cada teste.
+
+    `setenv` (e não `delenv`) faz o monkeypatch lembrar que a variável não existia e removê-la depois,
+    mesmo que o runner a tenha sobrescrito.
+    """
+    for var in ("PIPEORC_TASK_ID", "PIPEORC_WORKDIR", "PIPEORC_ARTIFACTS"):
+        monkeypatch.setenv(var, "")
+    monkeypatch.chdir(os.getcwd())
+
+
 @pytest.fixture
 def workspace(tmp_path, monkeypatch):
     cwd = os.getcwd()

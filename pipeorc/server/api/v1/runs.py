@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Header, Query
@@ -9,10 +10,19 @@ from sqlalchemy.orm import Session
 
 from pipeorc.i18n import t
 from pipeorc.server.api.errors import ApiError
-from pipeorc.server.api.schemas import RunCreate, RunOut, RunPage, TaskRunOut
+from pipeorc.server.api.schemas import (
+    CancelOut,
+    PruneOut,
+    PruneRequest,
+    RunCreate,
+    RunOut,
+    RunPage,
+    TaskRunOut,
+)
 from pipeorc.server.deps import AppState, get_session, get_state
 from pipeorc.server.events.bus import Event
 from pipeorc.server.events.sse import sse_message, sse_response
+from pipeorc.server.services import retention
 from pipeorc.server.storage import repo
 from pipeorc.server.storage.models import PipelineVersion, Run
 
@@ -81,10 +91,25 @@ def create_run(
     return out
 
 
+def parse_moment(value: str | None, field: str) -> datetime | None:
+    """Data ou data-hora ISO. Sem fuso, vale o horário local do servidor. Devolve UTC sem fuso."""
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise ApiError(422, "validation_error", t("api.bad_moment", field=field, value=value)) from None
+    if dt.tzinfo is None:
+        dt = dt.astimezone()
+    return dt.astimezone(UTC).replace(tzinfo=None)
+
+
 @router.get("/runs", response_model=RunPage)
 def list_runs(
     pipeline: str | None = None,
     state: str | None = Query(None, alias="state"),
+    since: str | None = Query(None, description="início do período (ISO; inclusivo)"),
+    until: str | None = Query(None, description="fim do período (ISO; exclusivo)"),
     limit: int = Query(50, ge=1, le=200),
     after: str | None = None,
     session: Session = Depends(get_session),
@@ -96,13 +121,52 @@ def list_runs(
         if pipe is None:
             raise ApiError(404, "not_found", t("api.not_found.pipeline", ref=pipeline))
         pipeline_id = pipe.id
+    since_dt, until_dt = parse_moment(since, "since"), parse_moment(until, "until")
     try:
         rows, next_cursor = repo.list_runs(
-            session, project_id=project.id, pipeline_id=pipeline_id, state=state, limit=limit, after=after
+            session,
+            project_id=project.id,
+            pipeline_id=pipeline_id,
+            state=state,
+            since=since_dt,
+            until=until_dt,
+            limit=limit,
+            after=after,
         )
     except ValueError:
         raise ApiError(422, "validation_error", t("api.bad_cursor")) from None
     return RunPage(items=[_run_out(session, r, with_tasks=False) for r in rows], next_cursor=next_cursor)
+
+
+@router.post("/runs:prune", response_model=PruneOut)
+def prune_runs(
+    body: PruneRequest, session: Session = Depends(get_session), state: AppState = Depends(get_state)
+) -> PruneOut:
+    """Remove runs terminados fora da retenção (S2-17). Sem `days` nem `keep`, usa a configuração."""
+    days = body.days if body.days is not None else state.settings.retention_days
+    keep = body.keep if body.keep is not None else state.settings.retention_max_runs
+    if days is None and keep is None:
+        raise ApiError(422, "validation_error", t("api.prune.no_rule"))
+    result = retention.prune(session, state.settings, days=days, keep=keep, dry_run=body.dry_run)
+    session.commit()
+    return PruneOut(**result.__dict__)
+
+
+@router.post("/runs/{run_id}:cancel", response_model=CancelOut, status_code=202)
+async def cancel_run(
+    run_id: str, session: Session = Depends(get_session), state: AppState = Depends(get_state)
+) -> CancelOut:
+    """Cancela um run (S2-08): na fila, termina na hora; em execução, interrompe as tentativas."""
+    run = _get_run(session, run_id)
+    if run.state in repo.TERMINAL_RUN_STATES:
+        raise ApiError(409, "run_finished", t("api.run.already_finished", run_id=run_id, state=run.state))
+    result = await state.run_manager.cancel(run_id)
+    if result == "not_active":
+        state.run_manager.cancel_orphan_pending(run_id)
+        result = "cancelled"
+    session.expire_all()
+    current = _get_run(session, run_id)
+    return CancelOut(run_id=run_id, result=result, state=current.state)  # type: ignore[arg-type]
 
 
 @router.get("/runs/{run_id}", response_model=RunOut)

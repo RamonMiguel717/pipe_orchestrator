@@ -46,8 +46,10 @@ export default function PipelineGraph({ ir, height = 520 }: Props) {
           nodesConnectable={false}
           edgesFocusable={false}
           elementsSelectable
-          panOnScroll
+          // a roda do mouse rola a página (o grafo ocupa quase a tela toda); mover = arrastar, zoom = botões
+          panOnScroll={false}
           zoomOnScroll={false}
+          preventScrolling={false}
           zoomOnDoubleClick={false}
           minZoom={0.25}
           maxZoom={1.6}

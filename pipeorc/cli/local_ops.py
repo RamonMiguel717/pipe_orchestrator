@@ -101,3 +101,27 @@ def stop_detached(settings: Settings, wait: float = 10.0) -> bool:
     except OSError:
         pass
     return True
+
+
+def reset_cli_token(settings: Settings) -> str:
+    """Revoga o token atual da CLI (se existir), cria outro e grava no config.toml. Acesso local ao banco."""
+    from pipeorc.config import write_config
+    from pipeorc.server.security import generate_token, hash_token
+    from pipeorc.server.storage import repo
+    from pipeorc.server.storage.db import make_engine, make_session_factory, run_migrations
+
+    engine = make_engine(settings.db_url)
+    run_migrations(engine)
+    new_token = generate_token()
+    with make_session_factory(engine)() as session:
+        principal, _ = repo.ensure_defaults(session)
+        if settings.token:
+            old = repo.find_token_by_hash(session, hash_token(settings.token))
+            if old is not None:
+                repo.revoke_token(session, old)
+        repo.create_token(session, principal.id, hash_token(new_token), label="cli")
+        session.commit()
+    engine.dispose()
+    settings.token = new_token
+    write_config(settings)
+    return new_token

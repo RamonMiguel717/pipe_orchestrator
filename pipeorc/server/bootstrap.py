@@ -39,8 +39,9 @@ def initialize(home: Path | None = None, **overrides) -> InitResult:
         principal, _project = repo.ensure_defaults(session)
         if new_token is not None:
             repo.create_token(session, principal.id, hash_token(new_token), label="cli")
-        elif settings.token and repo.find_active_token(session, hash_token(settings.token)) is None:
-            # config.toml tem token mas o banco não (ex.: banco recriado): regrava o hash
+        elif settings.token and repo.find_token_by_hash(session, hash_token(settings.token)) is None:
+            # config.toml tem token mas o banco não (ex.: banco recriado): regrava o hash.
+            # Token revogado não é recriado: use `pipeorc token reset`.
             repo.create_token(session, principal.id, hash_token(settings.token), label="cli")
         session.commit()
     engine.dispose()

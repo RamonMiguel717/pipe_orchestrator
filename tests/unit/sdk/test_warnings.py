@@ -54,3 +54,23 @@ def test_untagged_call_and_isolated_step(tmp_path):
 
 def test_no_warnings_for_clean_pipeline(exemplo_etl):
     assert discover(exemplo_etl)["warnings"] == []
+
+
+def test_secret_helper_does_not_warn(tmp_path):
+    """Regressão (Sprint 2): `secret(...)` no corpo da pipeline gerava o aviso de "função sem tag"."""
+    path = _write(
+        tmp_path,
+        """
+        from pipeorc import load, pipeline, secret
+        from pipeorc import secret as segredo
+
+        @load
+        def gravar(senha, token):
+            return 1
+
+        @pipeline
+        def p():
+            gravar(secret("DB_SENHA"), segredo("API_TOKEN"))
+        """,
+    )
+    assert discover(path)["warnings"] == []

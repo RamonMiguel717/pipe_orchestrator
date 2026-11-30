@@ -17,9 +17,13 @@ from pipeorc.server.storage.models import (
     Principal,
     Project,
     Run,
+    Schedule,
+    Secret,
     TaskRun,
     utcnow,
 )
+
+TERMINAL_RUN_STATES = ("SUCCESS", "FAILED", "CANCELLED")
 
 DEFAULT_PROJECT = "default"
 DEFAULT_PRINCIPAL = "local"
@@ -67,20 +71,118 @@ def touch_token(session: Session, token: ApiToken) -> None:
         token.last_used_at = now
 
 
+def find_token_by_hash(session: Session, token_hash: str) -> ApiToken | None:
+    """Qualquer token com este hash, revogado ou não."""
+    return session.scalar(select(ApiToken).where(ApiToken.token_hash == token_hash))
+
+
+def list_tokens(session: Session, include_revoked: bool = False) -> list[ApiToken]:
+    stmt = select(ApiToken).order_by(ApiToken.created_at)
+    if not include_revoked:
+        stmt = stmt.where(ApiToken.revoked_at.is_(None))
+    return list(session.scalars(stmt))
+
+
+def get_token(session: Session, token_id: str) -> ApiToken | None:
+    return session.get(ApiToken, token_id)
+
+
+def revoke_token(session: Session, token: ApiToken) -> None:
+    if token.revoked_at is None:
+        token.revoked_at = utcnow()
+        session.flush()
+
+
+# ---------------------------------------------------------------- segredos
+def list_secrets(session: Session, project_id: str) -> list[Secret]:
+    return list(session.scalars(select(Secret).where(Secret.project_id == project_id).order_by(Secret.name)))
+
+
+def get_secret(session: Session, project_id: str, name: str) -> Secret | None:
+    return session.scalar(select(Secret).where(Secret.project_id == project_id, Secret.name == name))
+
+
+def upsert_secret(session: Session, project_id: str, name: str, ciphertext: str) -> tuple[Secret, bool]:
+    secret = get_secret(session, project_id, name)
+    if secret is None:
+        secret = Secret(project_id=project_id, name=name, ciphertext=ciphertext)
+        session.add(secret)
+        session.flush()
+        return secret, True
+    secret.ciphertext = ciphertext
+    secret.updated_at = utcnow()
+    session.flush()
+    return secret, False
+
+
+def delete_secret(session: Session, secret: Secret) -> None:
+    session.delete(secret)
+    session.flush()
+
+
+# ---------------------------------------------------------------- agendamentos
+def list_schedules(session: Session, project_id: str, pipeline_id: str | None = None) -> list[Schedule]:
+    stmt = (
+        select(Schedule)
+        .join(Pipeline, Pipeline.id == Schedule.pipeline_id)
+        .where(Pipeline.project_id == project_id)
+        .options(selectinload(Schedule.pipeline))
+        .order_by(Pipeline.name, Schedule.created_at)
+    )
+    if pipeline_id:
+        stmt = stmt.where(Schedule.pipeline_id == pipeline_id)
+    return list(session.scalars(stmt))
+
+
+def get_schedule(session: Session, schedule_id: str) -> Schedule | None:
+    return session.scalar(
+        select(Schedule).where(Schedule.id == schedule_id).options(selectinload(Schedule.pipeline))
+    )
+
+
+def due_schedules(session: Session, now: datetime) -> list[Schedule]:
+    return list(
+        session.scalars(
+            select(Schedule)
+            .where(
+                Schedule.enabled.is_(True), Schedule.next_fire_at.is_not(None), Schedule.next_fire_at <= now
+            )
+            .options(selectinload(Schedule.pipeline))
+            .order_by(Schedule.next_fire_at)
+        )
+    )
+
+
+def definition_schedule(pipeline: Pipeline) -> Schedule | None:
+    return next((s for s in pipeline.schedules if s.source == "definition"), None)
+
+
+def count_active_runs(session: Session, pipeline_id: str) -> int:
+    return len(
+        session.scalars(
+            select(Run.id).where(Run.pipeline_id == pipeline_id, Run.state.in_(["PENDING", "RUNNING"]))
+        ).all()
+    )
+
+
 # ---------------------------------------------------------------- pipelines
 def list_pipelines(session: Session, project_id: str) -> list[Pipeline]:
     return list(
         session.scalars(
             select(Pipeline)
             .where(Pipeline.project_id == project_id)
-            .options(selectinload(Pipeline.versions))
+            .options(selectinload(Pipeline.versions), selectinload(Pipeline.schedules))
             .order_by(Pipeline.name)
         )
     )
 
 
 def get_pipeline(session: Session, project_id: str, ref: str) -> Pipeline | None:
-    stmt = select(Pipeline).where(Pipeline.project_id == project_id).options(selectinload(Pipeline.versions))
+    stmt = (
+        select(Pipeline)
+        .where(Pipeline.project_id == project_id)
+        .options(selectinload(Pipeline.versions), selectinload(Pipeline.schedules))
+    )
     pipe = session.scalar(stmt.where(Pipeline.id == ref))
     if pipe is None:
         pipe = session.scalar(stmt.where(Pipeline.name == ref))
@@ -187,6 +289,8 @@ def list_runs(
     project_id: str,
     pipeline_id: str | None = None,
     state: str | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
     limit: int = 50,
     after: str | None = None,
 ) -> tuple[list[Run], str | None]:
@@ -195,6 +299,10 @@ def list_runs(
         stmt = stmt.where(Run.pipeline_id == pipeline_id)
     if state:
         stmt = stmt.where(Run.state == state)
+    if since:
+        stmt = stmt.where(Run.created_at >= since)
+    if until:
+        stmt = stmt.where(Run.created_at < until)
     if after:
         anchor = session.get(Run, after)
         if anchor is None:
@@ -239,22 +347,58 @@ def set_run_state(session: Session, run: Run, state: str, *, error: str | None =
 
 
 def mark_orphan_runs_failed(session: Session, reason: str) -> int:
-    runs = session.scalars(select(Run).where(Run.state.in_(["RUNNING", "PENDING"]))).all()
+    """Runs que estavam RUNNING quando o servidor caiu: FAILED com motivo. Os PENDING ficam para reenvio."""
+    runs = session.scalars(select(Run).where(Run.state == "RUNNING")).all()
+    now = utcnow()
     for r in runs:
         r.state = "FAILED"
         r.error = reason
-        r.finished_at = utcnow()
+        r.finished_at = now
         for tr in r.task_runs:
-            if tr.state in ("PENDING", "QUEUED", "RUNNING", "RETRY_WAIT"):
+            if tr.state in ("QUEUED", "RUNNING", "RETRY_WAIT"):
                 tr.state = "FAILED"
                 tr.error = reason
-                for a in tr.attempts:
-                    if a.state in ("PENDING", "QUEUED", "RUNNING"):
-                        a.state = "FAILED"
-                        a.error = reason
-                        a.finished_at = utcnow()
+            elif tr.state == "PENDING":
+                tr.state = "SKIPPED"
+                tr.error = reason
+            for a in tr.attempts:
+                if a.state in ("PENDING", "QUEUED", "RUNNING"):
+                    a.state = "FAILED"
+                    a.error = reason
+                    a.finished_at = now
     session.flush()
     return len(runs)
+
+
+def pending_run_ids(session: Session) -> list[str]:
+    return list(session.scalars(select(Run.id).where(Run.state == "PENDING").order_by(Run.created_at)))
+
+
+def prune_candidates(
+    session: Session, project_id: str, *, older_than: datetime | None, keep_per_pipeline: int | None
+) -> list[Run]:
+    """Runs terminados fora da retenção: mais antigos que `older_than` ou além dos N mais recentes."""
+    stmt = (
+        select(Run)
+        .join(Pipeline, Pipeline.id == Run.pipeline_id)
+        .where(Pipeline.project_id == project_id, Run.state.in_(TERMINAL_RUN_STATES))
+        .order_by(Run.pipeline_id, Run.created_at.desc(), Run.id.desc())
+    )
+    victims: dict[str, Run] = {}
+    seen_per_pipeline: dict[str, int] = {}
+    for r in session.scalars(stmt):
+        seen_per_pipeline[r.pipeline_id] = seen_per_pipeline.get(r.pipeline_id, 0) + 1
+        if older_than is not None and r.created_at < older_than:
+            victims[r.id] = r
+        if keep_per_pipeline is not None and seen_per_pipeline[r.pipeline_id] > keep_per_pipeline:
+            victims[r.id] = r
+    return sorted(victims.values(), key=lambda r: r.created_at)
+
+
+def delete_runs(session: Session, runs: list[Run]) -> None:
+    for r in runs:
+        session.delete(r)
+    session.flush()
 
 
 def iso(dt: datetime | None) -> str | None:

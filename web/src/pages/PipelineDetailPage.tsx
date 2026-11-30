@@ -1,11 +1,47 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { ApiError } from "../api/client";
-import { usePipeline, useRecentRuns, useVersion, useVersions } from "../api/queries";
+import { ApiError, serverEventsPath } from "../api/client";
+import {
+  invalidatePipelineSummaries,
+  queryKeys,
+  usePipeline,
+  useRecentRuns,
+  useVersion,
+  useVersions,
+} from "../api/queries";
+import type { PipelineOut } from "../api/types";
+import { useLiveRefresh } from "../api/useLiveRefresh";
+import { MaxParallelRunsEditor } from "../components/MaxParallelRunsEditor";
 import { RunButton } from "../components/RunButton";
+import { SchedulesCard } from "../components/SchedulesCard";
 import { Card, EmptyState, ErrorBox, KeyValue, Loading, PageHeader, StateBadge } from "../components/ui";
 import { t, triggerLabel } from "../i18n";
 import { formatDateTime, formatDuration, formatValue, shortId } from "../utils/format";
+import { describeFire, untilText } from "../utils/schedule";
+import { useNow } from "../utils/useNow";
+
+const LIVE_EVENTS = ["run.state", "schedule.fired", "schedule.missed", "schedule.skipped"] as const;
+
+function NextFire({ pipeline }: { pipeline: PipelineOut }) {
+  useNow(!!pipeline.next_fire_at, 30_000);
+  if (!pipeline.next_fire_at) {
+    return (
+      <span className="muted" data-testid="pipeline-next-fire" title={t("pipelines.noNextFire")}>
+        {t("common.empty")}
+      </span>
+    );
+  }
+  const now = new Date();
+  return (
+    <span data-testid="pipeline-next-fire">
+      <time dateTime={pipeline.next_fire_at} title={formatDateTime(pipeline.next_fire_at)}>
+        {describeFire(pipeline.next_fire_at, now)}
+      </time>{" "}
+      <span className="muted">({untilText(pipeline.next_fire_at, now)})</span>
+    </span>
+  );
+}
 
 // React Flow é pesado: carregado só nesta rota (ADR-0007, riscos).
 const PipelineGraph = lazy(() => import("../graph/PipelineGraph"));
@@ -30,6 +66,21 @@ export function PipelineDetailPage() {
   const selectedVersion = requested > 0 ? requested : latest;
   const ir = useVersion(ref, selectedVersion);
   const recent = useRecentRuns(pipeline.data?.name ?? "", 5);
+
+  // Disparos do agendador e runs desta pipeline atualizam a página sem recarregar (S2-01, S2-03).
+  const queryClient = useQueryClient();
+  const pipelineId = pipeline.data?.id ?? null;
+  const pipelineName = pipeline.data?.name ?? "";
+  useLiveRefresh(pipelineId ? serverEventsPath(pipelineId) : null, LIVE_EVENTS, (kinds) => {
+    if (kinds.has("run.state")) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.recentRuns(pipelineName) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.lastRun(pipelineName) });
+    }
+    if ([...kinds].some((kind) => kind.startsWith("schedule.")) && pipelineId) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.schedules(pipelineId) });
+      invalidatePipelineSummaries(queryClient, [ref, pipelineId, pipelineName]);
+    }
+  });
 
   if (pipeline.isPending) return <Loading />;
   if (pipeline.isError) {
@@ -73,8 +124,17 @@ export function PipelineDetailPage() {
               label: t("pipeline.latestVersion"),
               value: p.latest_version != null ? t("pipelines.version", { number: p.latest_version }) : t("common.empty"),
             },
-            { label: t("pipeline.schedule"), value: p.schedule ? <code>{p.schedule}</code> : t("pipelines.noSchedule") },
+            { label: t("pipeline.nextFire"), value: <NextFire pipeline={p} /> },
+            {
+              label: t("pipeline.schedulesEnabled"),
+              value: (
+                <span data-testid="pipeline-schedules-enabled">
+                  {p.schedules_enabled > 0 ? p.schedules_enabled : t("common.none")}
+                </span>
+              ),
+            },
             { label: t("pipeline.origin"), value: <OriginBadge kind={p.source_kind} /> },
+            { label: t("pipeline.maxParallel"), value: <MaxParallelRunsEditor pipeline={p} pipelineRef={ref} /> },
           ]}
         />
       </div>
@@ -96,6 +156,8 @@ export function PipelineDetailPage() {
           </Suspense>
         )}
       </Card>
+
+      <SchedulesCard pipeline={p} pipelineRef={ref} />
 
       <div className="grid-2">
         <Card title={t("pipeline.params.title")}>
@@ -209,7 +271,7 @@ export function PipelineDetailPage() {
                   </td>
                   <td>{triggerLabel(run.trigger)}</td>
                   <td>{formatDateTime(run.created_at)}</td>
-                  <td>{formatDuration(run.started_at ?? run.created_at, run.finished_at)}</td>
+                  <td>{formatDuration(run.started_at, run.finished_at)}</td>
                 </tr>
               ))}
             </tbody>

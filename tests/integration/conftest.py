@@ -55,12 +55,12 @@ def home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pat
     return h
 
 
-@pytest.fixture
-def live_server(home: pathlib.Path) -> Iterator[ServerHandle]:
-    result = initialize(home)
-    assert result.token is not None
+TEST_DEFAULTS: dict[str, Any] = {"retry_backoff_base_s": 0.2, "retry_backoff_max_s": 1.0}
+
+
+def start_server(home: pathlib.Path, token: str, **overrides: Any) -> tuple[ServerHandle, threading.Thread]:
     port = free_port()
-    settings = load_settings(home, port=port)
+    settings = load_settings(home, port=port, **{**TEST_DEFAULTS, **overrides})
     app = create_app(settings)
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
     server = uvicorn.Server(config)
@@ -76,12 +76,43 @@ def live_server(home: pathlib.Path) -> Iterator[ServerHandle]:
             time.sleep(0.1)
     else:
         raise RuntimeError("servidor de teste não subiu")
-    handle = ServerHandle(base_url, result.token, home, settings, server)
+    return ServerHandle(base_url, token, home, settings, server), thread
+
+
+def stop_server(handle: ServerHandle, thread: threading.Thread) -> None:
+    handle.server.should_exit = True
+    thread.join(15)
+
+
+@pytest.fixture
+def server_factory(home: pathlib.Path) -> Iterator[Any]:
+    """Sobe servidores com configuração própria (ex.: run_timeout_s); todos param no fim do teste."""
+    result = initialize(home)
+    assert result.token is not None
+    started: list[tuple[ServerHandle, threading.Thread]] = []
+
+    def start(**overrides: Any) -> ServerHandle:
+        handle, thread = start_server(home, result.token or "", **overrides)
+        started.append((handle, thread))
+        return handle
+
+    def stop(handle: ServerHandle) -> None:
+        for h, th in list(started):
+            if h is handle:
+                stop_server(h, th)
+                started.remove((h, th))
+
+    start.stop = stop  # type: ignore[attr-defined]
     try:
-        yield handle
+        yield start
     finally:
-        server.should_exit = True
-        thread.join(15)
+        for h, th in started:
+            stop_server(h, th)
+
+
+@pytest.fixture
+def live_server(server_factory: Any) -> ServerHandle:
+    return server_factory()
 
 
 @pytest.fixture

@@ -4,29 +4,17 @@ import { Link, useParams } from "react-router-dom";
 import { ApiError, runEventsPath } from "../api/client";
 import { queryKeys, useRun, useVersion } from "../api/queries";
 import type { SseEvent } from "../api/sse";
-import { isTerminal, type RunOut, type TaskRunOut } from "../api/types";
+import { isCancellable, isTerminal, type RunOut, type TaskRunOut } from "../api/types";
 import { useSse } from "../api/useSse";
+import { CancelRunButton } from "../components/CancelRunButton";
 import { LogViewer } from "../components/LogViewer";
 import { RunButton } from "../components/RunButton";
 import { Card, EmptyState, ErrorBox, KeyValue, Loading, PageHeader, StateBadge, TypeBadge } from "../components/ui";
 import { topologicalOrder } from "../graph/transform";
 import { t, triggerLabel } from "../i18n";
+import { latestAttemptNumber, pickDefaultTask, resolveAttempt, taskDurationText } from "../utils/attempts";
 import { formatDateTime, formatDuration, formatValue, shortId } from "../utils/format";
 import { useNow } from "../utils/useNow";
-
-function attemptDuration(task: TaskRunOut, live: boolean): string {
-  const attempt = task.attempts[task.attempts.length - 1];
-  if (!attempt) return "—";
-  return formatDuration(attempt.started_at, attempt.finished_at, live && !isTerminal(attempt.state));
-}
-
-function pickDefaultTask(tasks: TaskRunOut[]): string | null {
-  const running = tasks.find((task) => task.state === "RUNNING");
-  if (running) return running.task_id;
-  const failed = tasks.find((task) => task.state === "FAILED");
-  if (failed) return failed.task_id;
-  return tasks[0]?.task_id ?? null;
-}
 
 function orderTasks(tasks: TaskRunOut[], order: string[] | null): TaskRunOut[] {
   if (!order) return tasks;
@@ -56,7 +44,12 @@ function RunHeader({ run, live }: { run: RunOut; live: boolean }) {
           </span>
         }
         subtitle={live ? t("run.liveHint") : t("run.finishedHint")}
-        actions={<RunButton pipeline={run.pipeline_name} label={t("run.rerun")} />}
+        actions={
+          <>
+            {isCancellable(run.state) && <CancelRunButton run={run} />}
+            <RunButton pipeline={run.pipeline_name} label={t("run.rerun")} />
+          </>
+        }
       />
       <div className="meta-strip">
         <KeyValue
@@ -70,14 +63,20 @@ function RunHeader({ run, live }: { run: RunOut; live: boolean }) {
             { label: t("run.created"), value: formatDateTime(run.created_at) },
             { label: t("run.started"), value: formatDateTime(run.started_at) },
             { label: t("run.finished"), value: formatDateTime(run.finished_at) },
-            { label: t("run.duration"), value: formatDuration(run.started_at ?? run.created_at, run.finished_at, live) },
+            { label: t("run.duration"), value: formatDuration(run.started_at, run.finished_at, live) },
           ]}
         />
       </div>
       {run.error && (
-        <div className="alert alert-error" role="alert" data-testid="run-error">
-          <strong>{t("run.error")}</strong>
-          <pre className="alert-pre">{run.error}</pre>
+        <div
+          className={`alert ${run.state === "CANCELLED" ? "alert-warn" : "alert-error"}`}
+          role="alert"
+          data-testid="run-error"
+        >
+          <div>
+            <strong>{run.state === "CANCELLED" ? t("run.cancelReason") : t("run.error")}</strong>
+            <pre className="alert-pre">{run.error}</pre>
+          </div>
         </div>
       )}
     </>
@@ -132,15 +131,13 @@ export function RunDetailPage() {
   if (!run) return null;
 
   const selectedTask = tasks.find((task) => task.task_id === selectedTaskId) ?? null;
-  const attempt =
-    selectedTask == null
-      ? 0
-      : selectedAttempt != null && selectedTask.attempts.some((a) => a.number === selectedAttempt)
-        ? selectedAttempt
-        : selectedTask.current_attempt > 0
-          ? selectedTask.current_attempt
-          : (selectedTask.attempts[selectedTask.attempts.length - 1]?.number ?? 0);
+  const attempt = resolveAttempt(selectedTask, selectedAttempt);
   const params = Object.entries(run.params ?? {});
+
+  // Escolher a tentativa mais recente volta ao modo "seguir a última" (uma nova tentativa abre sozinha).
+  function selectAttempt(number: number) {
+    setSelectedAttempt(selectedTask && number === latestAttemptNumber(selectedTask) ? null : number);
+  }
 
   return (
     <>
@@ -200,14 +197,16 @@ export function RunDetailPage() {
                       <td>
                         <StateBadge state={task.state} testId={`task-state-${task.task_id}`} />
                       </td>
-                      <td>
+                      <td data-testid={`task-attempt-${task.task_id}`}>
                         {task.current_attempt > 0 ? (
                           t("run.tasks.attempt", { current: task.current_attempt, max: task.max_attempts })
                         ) : (
-                          <span className="muted">{t("run.tasks.noAttempt")}</span>
+                          <span className="muted">
+                            {isTerminal(task.state) ? t("run.tasks.notStarted") : t("run.tasks.noAttempt")}
+                          </span>
                         )}
                       </td>
-                      <td>{attemptDuration(task, live)}</td>
+                      <td data-testid={`task-duration-${task.task_id}`}>{taskDurationText(task, live)}</td>
                       <td className="cell-error" title={task.error ?? undefined}>
                         {task.error ? <span className="error-text">{task.error}</span> : <span className="muted">—</span>}
                       </td>
@@ -247,7 +246,8 @@ export function RunDetailPage() {
           runId={run.id}
           task={selectedTask}
           attempt={attempt}
-          onSelectAttempt={setSelectedAttempt}
+          onSelectAttempt={selectAttempt}
+          live={live}
         />
       ) : (
         <p className="muted">{t("logs.selectTask")}</p>

@@ -38,10 +38,22 @@ class Settings:
     max_parallel_runs: int = 4
     max_parallel_tasks: int = 8
     keep_failed_workdirs: bool = True
+    # Sprint 2 — confiabilidade
+    run_timeout_s: int | None = None
+    retry_backoff_base_s: float = 1.0
+    retry_backoff_max_s: float = 30.0
+    # Sprint 2 — agendador e retenção
+    scheduler_tick_s: float = 15.0
+    retention_days: int | None = None
+    retention_max_runs: int | None = None
 
     @property
     def config_path(self) -> Path:
         return self.home / "config.toml"
+
+    @property
+    def secret_key_path(self) -> Path:
+        return self.home / "secret.key"
 
     @property
     def db_path(self) -> Path:
@@ -76,6 +88,14 @@ class Settings:
                 "max_parallel_runs": self.max_parallel_runs,
                 "max_parallel_tasks": self.max_parallel_tasks,
                 "keep_failed_workdirs": self.keep_failed_workdirs,
+                "run_timeout_s": self.run_timeout_s or 0,
+                "retry_backoff_base_s": self.retry_backoff_base_s,
+                "retry_backoff_max_s": self.retry_backoff_max_s,
+            },
+            "scheduler": {"tick_s": self.scheduler_tick_s},
+            "retention": {
+                "days": self.retention_days or 0,
+                "max_runs_per_pipeline": self.retention_max_runs or 0,
             },
         }
 
@@ -96,6 +116,13 @@ def load_settings(home: Path | None = None, **overrides: Any) -> Settings:
         s.max_parallel_runs = int(limits.get("max_parallel_runs", s.max_parallel_runs))
         s.max_parallel_tasks = int(limits.get("max_parallel_tasks", s.max_parallel_tasks))
         s.keep_failed_workdirs = bool(limits.get("keep_failed_workdirs", s.keep_failed_workdirs))
+        s.run_timeout_s = int(limits.get("run_timeout_s", 0)) or None
+        s.retry_backoff_base_s = float(limits.get("retry_backoff_base_s", s.retry_backoff_base_s))
+        s.retry_backoff_max_s = float(limits.get("retry_backoff_max_s", s.retry_backoff_max_s))
+        s.scheduler_tick_s = float(data.get("scheduler", {}).get("tick_s", s.scheduler_tick_s))
+        retention = data.get("retention", {})
+        s.retention_days = int(retention.get("days", 0)) or None
+        s.retention_max_runs = int(retention.get("max_runs_per_pipeline", 0)) or None
     if os.environ.get("PIPEORC_HOST"):
         s.host = os.environ["PIPEORC_HOST"]
     if os.environ.get("PIPEORC_PORT"):

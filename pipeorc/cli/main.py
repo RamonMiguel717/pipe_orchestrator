@@ -28,8 +28,16 @@ app = typer.Typer(
 )
 server_app = typer.Typer(help=t("cli.server.help"), no_args_is_help=True)
 ir_app = typer.Typer(help=t("cli.ir.help"), no_args_is_help=True)
+runs_app = typer.Typer(help=t("cli.runs.help"), invoke_without_command=True)
+schedules_app = typer.Typer(help=t("cli.schedules.help"), no_args_is_help=True)
+secrets_app = typer.Typer(help=t("cli.secrets.help"), no_args_is_help=True)
+token_app = typer.Typer(help=t("cli.token.help"), no_args_is_help=True)
 app.add_typer(server_app, name="server")
 app.add_typer(ir_app, name="ir")
+app.add_typer(runs_app, name="runs")
+app.add_typer(schedules_app, name="schedules")
+app.add_typer(secrets_app, name="secrets")
+app.add_typer(token_app, name="token")
 
 console = Console()
 err_console = Console(stderr=True)
@@ -72,6 +80,8 @@ def _handle(exc: Exception) -> None:
     if isinstance(exc, ServerUnavailable):
         _fail(t("cli.err.no_server"), EXIT_NO_SERVER)
     if isinstance(exc, ApiClientError):
+        if exc.status == 401:  # a mensagem da API fala de cabeçalho HTTP; quem usa a CLI precisa do comando
+            _fail(t("cli.err.unauthorized"), EXIT_FAIL)
         lines = [f"{exc.message} (código {exc.code})"]
         for d in exc.details:
             lines.append(f"  - {d.get('field', '')}: {d.get('message', '')}")
@@ -276,6 +286,13 @@ def register(
                             name = res["pipeline"]["name"]
                             key = "cli.register.created" if res["created"] else "cli.register.unchanged"
                             console.print(t(key, name=name, version=res["version"]["number"], file=file.name))
+                            sch = res.get("schedule")
+                            if sch and sch.get("enabled") and sch.get("next_fire_at"):
+                                console.print(
+                                    t("cli.register.schedule_on", cron=sch["cron"], next=sch["next_fire_at"])
+                                )
+                            elif sch and not sch.get("enabled"):
+                                console.print(t("cli.register.schedule_off", cron=sch["cron"]))
                             if res.get("diff"):
                                 d = res["diff"]
                                 console.print(
@@ -311,11 +328,25 @@ def pipelines(
         console.print(t("cli.pipelines.empty"))
         return
     table = Table(title=t("cli.pipelines.title"))
-    for col in ("nome", "versão", "origem", "agendamento", "descrição"):
+    for col in (
+        "nome",
+        "versão",
+        "origem",
+        "agendamento",
+        "próximo disparo",
+        "runs simultâneos",
+        "descrição",
+    ):
         table.add_column(col)
     for p in items:
         table.add_row(
-            p["name"], str(p["latest_version"]), p["source_kind"], p.get("schedule") or "-", p["description"]
+            p["name"],
+            str(p["latest_version"]),
+            p["source_kind"],
+            p.get("schedule") or "-",
+            p.get("next_fire_at") or "-",
+            str(p.get("max_parallel_runs", 1)),
+            p["description"],
         )
     console.print(table)
 
@@ -442,20 +473,25 @@ def run(
     raise typer.Exit(EXIT_OK if final == "SUCCESS" else EXIT_FAIL)
 
 
-@app.command()
+@runs_app.callback(invoke_without_command=True)
 def runs(
+    ctx: typer.Context,
     pipeline: Annotated[str | None, typer.Option("--pipeline")] = None,
     state: Annotated[str | None, typer.Option("--state")] = None,
+    since: Annotated[str | None, typer.Option("--since", help=t("cli.runs.since"))] = None,
+    until: Annotated[str | None, typer.Option("--until", help=t("cli.runs.until"))] = None,
     limit: Annotated[int, typer.Option("--limit")] = 20,
     home: HomeOpt = None,
     server: ServerOpt = None,
     token: TokenOpt = None,
     as_json: JsonOpt = False,
 ) -> None:
-    """Lista os runs mais recentes."""
+    """Lista os runs mais recentes (filtros por pipeline, estado e período). Subcomandos: cancel, prune."""
+    if ctx.invoked_subcommand is not None:
+        return
     try:
         with _client(home, server, token) as api:
-            page = api.list_runs(pipeline=pipeline, state=state, limit=limit)
+            page = api.list_runs(pipeline=pipeline, state=state, since=since, until=until, limit=limit)
     except (ApiClientError, ServerUnavailable) as e:
         _handle(e)
     if as_json:
@@ -476,6 +512,344 @@ def runs(
     console.print(table)
     if page.get("next_cursor"):
         console.print(t("cli.runs.more", cursor=page["next_cursor"]))
+
+
+@runs_app.command("cancel")
+def runs_cancel(
+    run_id: str,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Cancela um run na fila ou em execução."""
+    try:
+        with _client(home, server, token) as api:
+            res = api.cancel_run(run_id)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(res)
+        return
+    key = "cli.runs.cancelled" if res["result"] == "cancelled" else "cli.runs.cancel_requested"
+    console.print(t(key, run_id=run_id))
+
+
+@runs_app.command("prune")
+def runs_prune(
+    days: Annotated[int | None, typer.Option("--days", help=t("cli.prune.days"))] = None,
+    keep: Annotated[int | None, typer.Option("--keep", help=t("cli.prune.keep"))] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=t("cli.prune.dry_run"))] = False,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Remove runs terminados fora da retenção (linhas e diretórios das tentativas)."""
+    try:
+        with _client(home, server, token) as api:
+            res = api.prune_runs(days=days, keep=keep, dry_run=dry_run)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(res)
+        return
+    size = f"{res['freed_bytes'] / 1024:.1f} KB"
+    key = "cli.prune.would" if res["dry_run"] else "cli.prune.done"
+    console.print(t(key, count=res["count"], size=size))
+
+
+# ---------------------------------------------------------------------------- configure
+@app.command()
+def configure(
+    name: str,
+    max_parallel_runs: Annotated[
+        int | None, typer.Option("--max-parallel-runs", min=1, max=100, help=t("cli.configure.max_parallel"))
+    ] = None,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Ajusta configurações de uma pipeline no servidor (ex.: quantos runs dela podem rodar juntos)."""
+    if max_parallel_runs is None:
+        _fail(t("cli.configure.nothing"), EXIT_USAGE)
+    try:
+        with _client(home, server, token) as api:
+            pipe = api.patch_pipeline(name, max_parallel_runs=max_parallel_runs)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(pipe)
+        return
+    console.print(t("cli.configure.done", name=pipe["name"], max_parallel_runs=pipe["max_parallel_runs"]))
+
+
+# ---------------------------------------------------------------------------- schedules
+@schedules_app.command("list")
+def schedules_list(
+    pipeline: Annotated[str | None, typer.Option("--pipeline")] = None,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Lista os agendamentos."""
+    try:
+        with _client(home, server, token) as api:
+            items = api.list_schedules(pipeline)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(items)
+        return
+    if not items:
+        console.print(t("cli.schedules.empty"))
+        return
+    table = Table(title=t("cli.schedules.title"))
+    for col in (
+        "id",
+        "pipeline",
+        "cron",
+        "fuso",
+        "ativo",
+        "origem",
+        "perdidos",
+        "sobreposição",
+        "próximo disparo",
+    ):
+        table.add_column(col)
+    for s in items:
+        table.add_row(
+            s["id"],
+            s["pipeline_name"],
+            s["cron"],
+            s["timezone"],
+            "sim" if s["enabled"] else "não",
+            t(f"cli.schedules.source.{s['source']}"),
+            s["missed_policy"],
+            s["overlap_policy"],
+            s["next_fire_at"] or "-",
+        )
+    console.print(table)
+
+
+@schedules_app.command("add")
+def schedules_add(
+    pipeline: str,
+    cron_expr: Annotated[str, typer.Argument(metavar="CRON", help=t("cli.schedules.cron"))],
+    timezone: Annotated[str, typer.Option("--tz", help=t("cli.schedules.tz"))] = "local",
+    missed: Annotated[str, typer.Option("--missed", help=t("cli.schedules.missed"))] = "skip",
+    overlap: Annotated[str, typer.Option("--overlap", help=t("cli.schedules.overlap"))] = "skip",
+    max_catchup: Annotated[int, typer.Option("--max-catchup", min=1)] = 10,
+    disabled: Annotated[bool, typer.Option("--disabled", help=t("cli.schedules.disabled"))] = False,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Cria um agendamento cron para uma pipeline."""
+    body = {
+        "pipeline": pipeline,
+        "cron": cron_expr,
+        "timezone": timezone,
+        "enabled": not disabled,
+        "missed_policy": missed,
+        "overlap_policy": overlap,
+        "max_catchup": max_catchup,
+    }
+    try:
+        with _client(home, server, token) as api:
+            sch = api.create_schedule(body)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(sch)
+        return
+    console.print(t("cli.schedules.created", id=sch["id"], pipeline=sch["pipeline_name"], cron=sch["cron"]))
+    if sch["upcoming"]:
+        console.print(t("cli.schedules.upcoming", fires=", ".join(sch["upcoming"])))
+
+
+def _set_enabled(
+    schedule_id: str, enabled: bool, home: Path | None, server: str | None, token: str | None
+) -> None:
+    try:
+        with _client(home, server, token) as api:
+            sch = api.update_schedule(schedule_id, {"enabled": enabled})
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    key = "cli.schedules.enabled" if enabled else "cli.schedules.disabled_done"
+    console.print(t(key, id=sch["id"], next=sch["next_fire_at"] or "-"))
+
+
+@schedules_app.command("enable")
+def schedules_enable(
+    schedule_id: str, home: HomeOpt = None, server: ServerOpt = None, token: TokenOpt = None
+) -> None:
+    """Habilita um agendamento (conta a partir de agora; não recupera o período desabilitado)."""
+    _set_enabled(schedule_id, True, home, server, token)
+
+
+@schedules_app.command("disable")
+def schedules_disable(
+    schedule_id: str, home: HomeOpt = None, server: ServerOpt = None, token: TokenOpt = None
+) -> None:
+    """Desabilita um agendamento."""
+    _set_enabled(schedule_id, False, home, server, token)
+
+
+@schedules_app.command("rm")
+def schedules_rm(
+    schedule_id: str, home: HomeOpt = None, server: ServerOpt = None, token: TokenOpt = None
+) -> None:
+    """Remove um agendamento."""
+    try:
+        with _client(home, server, token) as api:
+            api.delete_schedule(schedule_id)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    console.print(t("cli.schedules.removed", id=schedule_id))
+
+
+# ---------------------------------------------------------------------------- secrets
+@secrets_app.command("set")
+def secrets_set(
+    name: str,
+    value: Annotated[str | None, typer.Option("--value", help=t("cli.secrets.value"))] = None,
+    stdin: Annotated[bool, typer.Option("--stdin", help=t("cli.secrets.stdin"))] = False,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Cria ou atualiza um segredo. Sem --value nem --stdin, pede o valor sem mostrá-lo."""
+    if stdin:
+        value = sys.stdin.read().rstrip("\r\n")
+    elif value is None:
+        value = typer.prompt(t("cli.secrets.prompt", name=name), hide_input=True)
+    if not value:
+        _fail(t("cli.secrets.empty"), EXIT_USAGE)
+    try:
+        with _client(home, server, token) as api:
+            created = api.set_secret(name, value)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    console.print(t("cli.secrets.created" if created else "cli.secrets.updated", name=name))
+
+
+@secrets_app.command("list")
+def secrets_list(
+    home: HomeOpt = None, server: ServerOpt = None, token: TokenOpt = None, as_json: JsonOpt = False
+) -> None:
+    """Lista os nomes dos segredos (os valores nunca são mostrados)."""
+    try:
+        with _client(home, server, token) as api:
+            items = api.list_secrets()
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(items)
+        return
+    if not items:
+        console.print(t("cli.secrets.none"))
+        return
+    table = Table(title=t("cli.secrets.title"))
+    for col in ("nome", "criado em", "atualizado em"):
+        table.add_column(col)
+    for s in items:
+        table.add_row(s["name"], s["created_at"] or "-", s["updated_at"] or "-")
+    console.print(table)
+
+
+@secrets_app.command("rm")
+def secrets_rm(name: str, home: HomeOpt = None, server: ServerOpt = None, token: TokenOpt = None) -> None:
+    """Remove um segredo."""
+    try:
+        with _client(home, server, token) as api:
+            api.delete_secret(name)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    console.print(t("cli.secrets.removed", name=name))
+
+
+# ---------------------------------------------------------------------------- token
+@token_app.command("create")
+def token_create(
+    label: Annotated[str, typer.Option("--label")] = "",
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Cria um token da API para integrações. O valor aparece só agora."""
+    try:
+        with _client(home, server, token) as api:
+            created = api.create_token(label)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(created)
+        return
+    console.print(t("cli.token.created", id=created["id"], token=created["token"]))
+
+
+@token_app.command("list")
+def token_list(
+    include_revoked: Annotated[bool, typer.Option("--all", help=t("cli.token.all"))] = False,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Lista os tokens (sem os valores)."""
+    try:
+        with _client(home, server, token) as api:
+            items = api.list_tokens(include_revoked)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(items)
+        return
+    table = Table(title=t("cli.token.title"))
+    for col in ("id", "rótulo", "criado em", "último uso", "revogado em", ""):
+        table.add_column(col)
+    for tok in items:
+        table.add_row(
+            tok["id"],
+            tok["label"] or "-",
+            tok["created_at"] or "-",
+            tok["last_used_at"] or "-",
+            tok["revoked_at"] or "-",
+            t("cli.token.current") if tok["current"] else "",
+        )
+    console.print(table)
+
+
+@token_app.command("revoke")
+def token_revoke(
+    token_id: str, home: HomeOpt = None, server: ServerOpt = None, token: TokenOpt = None
+) -> None:
+    """Revoga um token. Se for o token em uso pela CLI, recupere o acesso com: pipeorc token reset"""
+    try:
+        with _client(home, server, token) as api:
+            res = api.revoke_token(token_id)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    console.print(t("cli.token.revoked", id=token_id))
+    if res.get("current"):
+        console.print(f"[yellow]{t('cli.token.revoked_current')}[/yellow]")
+
+
+@token_app.command("reset")
+def token_reset(home: HomeOpt = None) -> None:
+    """Gera um novo token para a CLI direto no diretório de dados (acesso local; não usa a API)."""
+    from pipeorc.cli import local_ops
+
+    s = _settings(home)
+    if not s.config_path.exists():
+        _fail(t("cli.err.not_initialized", home=s.home), EXIT_USAGE)
+    new_token = local_ops.reset_cli_token(s)
+    console.print(t("cli.token.reset", config=s.config_path, token=new_token))
 
 
 @app.command()

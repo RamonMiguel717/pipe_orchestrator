@@ -20,6 +20,7 @@ from tests.integration.conftest import (  # noqa: F401
     register_example,
     register_ir,
     run_and_wait,
+    server_factory,
     wait_run,
 )
 

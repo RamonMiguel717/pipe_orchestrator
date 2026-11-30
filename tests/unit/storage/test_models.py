@@ -22,10 +22,12 @@ def test_migrations_create_tables_and_wal(tmp_path):
         "runs",
         "task_runs",
         "attempts",
+        "schedules",
+        "secrets",
     } <= tables
     with engine.connect() as conn:
         assert conn.execute(text("PRAGMA journal_mode")).scalar() == "wal"
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0001"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002"
     run_migrations(engine)  # idempotente
     engine.dispose()
 
@@ -50,4 +52,31 @@ def test_register_and_run_entities(tmp_path):
         assert got is not None and got.task_runs[0].attempts == []
         rows, cursor = repo.list_runs(s, project_id=project.id, limit=10)
         assert [r.id for r in rows] == [run.id] and cursor is None
+    engine.dispose()
+
+
+def test_upgrade_from_0001_keeps_data(tmp_path):
+    """Banco criado na Sprint 0 (0001) sobe para 0002 sem perder dados; limite por pipeline vira 1."""
+    from alembic import command
+
+    from pipeorc.server.storage.db import alembic_config
+
+    engine = make_engine(f"sqlite:///{(tmp_path / 'old.db').as_posix()}")
+    command.upgrade(alembic_config(engine), "0001")
+    with engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO projects (id, name, created_at) VALUES ('p1', 'default', '2026-11-23')")
+        )
+        conn.execute(
+            text(
+                "INSERT INTO pipelines "
+                "(id, project_id, name, description, source_kind, created_at, updated_at) "
+                "VALUES ('x1', 'p1', 'antiga', '', 'tags', '2026-11-23', '2026-11-23')"
+            )
+        )
+    run_migrations(engine)
+    with engine.connect() as conn:
+        row = conn.execute(text("SELECT name, max_parallel_runs FROM pipelines")).one()
+        assert tuple(row) == ("antiga", 1)
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002"
     engine.dispose()

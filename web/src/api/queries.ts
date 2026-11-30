@@ -1,10 +1,22 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "./client";
-import { isTerminal, type Page, type RunOut } from "./types";
+import {
+  isTerminal,
+  type Page,
+  type PipelineOut,
+  type PipelinePatch,
+  type RunOut,
+  type ScheduleOut,
+  type SchedulePatch,
+} from "./types";
 
 export interface RunFilters {
   pipeline?: string;
   state?: string;
+  /** início do período (ISO; inclusivo) */
+  since?: string;
+  /** fim do período (ISO; exclusivo) */
+  until?: string;
 }
 
 export const queryKeys = {
@@ -16,9 +28,24 @@ export const queryKeys = {
   runsRoot: ["runs"] as const,
   lastRun: (pipeline: string) => ["runs", "last", pipeline] as const,
   recentRuns: (pipeline: string) => ["runs", "recent", pipeline] as const,
-  runsList: (filters: RunFilters) => ["runs", "list", filters.pipeline ?? "", filters.state ?? ""] as const,
+  runsList: (filters: RunFilters) =>
+    ["runs", "list", filters.pipeline ?? "", filters.state ?? "", filters.since ?? "", filters.until ?? ""] as const,
   run: (id: string) => ["runs", "detail", id] as const,
+  schedulesRoot: ["schedules"] as const,
+  schedules: (pipelineId: string) => ["schedules", "list", pipelineId] as const,
+  schedulePreview: (cron: string, timezone: string) => ["schedules", "preview", cron, timezone] as const,
 };
+
+/**
+ * Releitura dos dados de pipeline que mudam com agendamentos (próximo disparo, contagem):
+ * a lista e o detalhe, sem tocar nas versões/IR (imutáveis) que ficam sob a mesma raiz.
+ */
+export function invalidatePipelineSummaries(queryClient: QueryClient, refs: Array<string | null | undefined> = []) {
+  void queryClient.invalidateQueries({ queryKey: queryKeys.pipelines, exact: true });
+  for (const ref of new Set(refs.filter((r): r is string => !!r))) {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.pipeline(ref), exact: true });
+  }
+}
 
 export function useInfo() {
   return useQuery({ queryKey: queryKeys.info, queryFn: api.info, staleTime: 30_000, refetchInterval: 60_000 });
@@ -69,7 +96,14 @@ export function useRunsInfinite(filters: RunFilters, pageSize = 25) {
   return useInfiniteQuery({
     queryKey: queryKeys.runsList(filters),
     queryFn: ({ pageParam }) =>
-      api.listRuns({ pipeline: filters.pipeline, state: filters.state, limit: pageSize, after: pageParam }),
+      api.listRuns({
+        pipeline: filters.pipeline,
+        state: filters.state,
+        since: filters.since,
+        until: filters.until,
+        limit: pageSize,
+        after: pageParam,
+      }),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage: Page<RunOut>) => lastPage.next_cursor ?? undefined,
   });
@@ -92,6 +126,98 @@ export function useCreateRun() {
     onSuccess: (run) => {
       queryClient.setQueryData(queryKeys.run(run.id), run);
       void queryClient.invalidateQueries({ queryKey: queryKeys.runsRoot });
+    },
+  });
+}
+
+/** Cancela um run (S2-08). Depois do 202 o detalhe continua ao vivo até o estado final chegar. */
+export function useCancelRun(runId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.cancelRun(runId),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.run(runId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.runsRoot });
+    },
+  });
+}
+
+export function usePatchPipeline(ref: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: PipelinePatch) => api.patchPipeline(ref, body),
+    onSuccess: (pipeline: PipelineOut) => {
+      queryClient.setQueryData(queryKeys.pipeline(ref), pipeline);
+      invalidatePipelineSummaries(queryClient);
+    },
+  });
+}
+
+// ------------------------------------------------------------------ agendamentos (S2-01, S2-02)
+export function useSchedules(pipelineId: string) {
+  return useQuery({
+    queryKey: queryKeys.schedules(pipelineId),
+    queryFn: () => api.listSchedules(pipelineId),
+    enabled: !!pipelineId,
+    // os "próximos disparos" andam com o relógio: relê de tempos em tempos além dos eventos
+    refetchInterval: 60_000,
+  });
+}
+
+/** Prévia dos próximos disparos de um cron (valida a expressão no servidor, com mensagem em pt-BR). */
+export function useSchedulePreview(cron: string, timezone: string) {
+  const expr = cron.trim();
+  const tz = timezone.trim() || "local";
+  return useQuery({
+    queryKey: queryKeys.schedulePreview(expr, tz),
+    queryFn: ({ signal }) => api.previewSchedule(expr, tz, signal),
+    enabled: expr !== "",
+    retry: false,
+    staleTime: 30_000,
+  });
+}
+
+function replaceSchedule(list: ScheduleOut[] | undefined, schedule: ScheduleOut): ScheduleOut[] | undefined {
+  if (!list) return list;
+  return list.map((item) => (item.id === schedule.id ? schedule : item));
+}
+
+export function useCreateSchedule(pipelineRef: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.createSchedule,
+    onSuccess: (schedule) => {
+      queryClient.setQueryData<ScheduleOut[]>(queryKeys.schedules(schedule.pipeline_id), (list) =>
+        list ? [...list.filter((item) => item.id !== schedule.id), schedule] : list,
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.schedules(schedule.pipeline_id) });
+      invalidatePipelineSummaries(queryClient, [pipelineRef, schedule.pipeline_id, schedule.pipeline_name]);
+    },
+  });
+}
+
+export function useUpdateSchedule(pipelineRef: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: SchedulePatch }) => api.updateSchedule(id, patch),
+    onSuccess: (schedule) => {
+      queryClient.setQueryData<ScheduleOut[]>(queryKeys.schedules(schedule.pipeline_id), (list) =>
+        replaceSchedule(list, schedule),
+      );
+      invalidatePipelineSummaries(queryClient, [pipelineRef, schedule.pipeline_id, schedule.pipeline_name]);
+    },
+  });
+}
+
+export function useDeleteSchedule(pipelineRef: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (schedule: ScheduleOut) => api.deleteSchedule(schedule.id),
+    onSuccess: (_data, schedule) => {
+      queryClient.setQueryData<ScheduleOut[]>(queryKeys.schedules(schedule.pipeline_id), (list) =>
+        list?.filter((item) => item.id !== schedule.id),
+      );
+      invalidatePipelineSummaries(queryClient, [pipelineRef, schedule.pipeline_id, schedule.pipeline_name]);
     },
   });
 }

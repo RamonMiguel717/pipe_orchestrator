@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -55,11 +55,50 @@ class Pipeline(Base):
     name: Mapped[str] = mapped_column(String(200), index=True)
     description: Mapped[str] = mapped_column(Text, default="")
     source_kind: Mapped[str] = mapped_column(String(20))  # tags | builder
+    max_parallel_runs: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
     versions: Mapped[list[PipelineVersion]] = relationship(
         back_populates="pipeline", cascade="all, delete-orphan", order_by="PipelineVersion.number"
     )
+    schedules: Mapped[list[Schedule]] = relationship(
+        back_populates="pipeline", cascade="all, delete-orphan", order_by="Schedule.created_at"
+    )
+
+
+class Schedule(Base):
+    """Agendamento cron de uma pipeline (ADR-0010). Horários guardados em UTC sem fuso."""
+
+    __tablename__ = "schedules"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    pipeline_id: Mapped[str] = mapped_column(ForeignKey("pipelines.id"), index=True)
+    cron: Mapped[str] = mapped_column(String(120))
+    timezone: Mapped[str] = mapped_column(String(64), default="local")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    source: Mapped[str] = mapped_column(String(20), default="manual")  # definition | manual
+    missed_policy: Mapped[str] = mapped_column(String(20), default="skip")  # skip | run_once | run_all
+    max_catchup: Mapped[int] = mapped_column(Integer, default=10)
+    overlap_policy: Mapped[str] = mapped_column(String(20), default="skip")  # skip | queue
+    next_fire_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    last_fire_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_skipped_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    skipped_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+    pipeline: Mapped[Pipeline] = relationship(back_populates="schedules")
+
+
+class Secret(Base):
+    """Segredo cifrado com Fernet; o valor nunca sai pela API (B12)."""
+
+    __tablename__ = "secrets"
+    __table_args__ = (UniqueConstraint("project_id", "name", name="uq_secret_project_name"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    ciphertext: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
 
 class PipelineVersion(Base):

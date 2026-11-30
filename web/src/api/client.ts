@@ -2,11 +2,17 @@ import { clearToken, getToken } from "../auth/token";
 import { t } from "../i18n";
 import type {
   ApiErrorBody,
+  CancelOut,
   Page,
   PipelineIR,
   PipelineOut,
+  PipelinePatch,
   RunCreate,
   RunOut,
+  ScheduleCreate,
+  ScheduleOut,
+  SchedulePatch,
+  SchedulePreview,
   ServerInfo,
   VersionOut,
 } from "./types";
@@ -35,6 +41,17 @@ export function describeError(error: unknown): string {
   if (error instanceof TypeError) return t("error.network");
   if (error instanceof Error) return t("error.generic", { message: error.message });
   return t("error.generic", { message: String(error) });
+}
+
+/**
+ * Mensagem para mostrar junto de um campo: erros de validação (422) e conflitos (409) já vêm
+ * do servidor em pt-BR e são mostrados como estão; o resto passa por describeError.
+ */
+export function validationMessage(error: unknown): string {
+  if (error instanceof ApiError && (error.status === 422 || error.status === 409) && error.message) {
+    return error.message;
+  }
+  return describeError(error);
 }
 
 export function authHeaders(extra?: HeadersInit): Headers {
@@ -94,19 +111,44 @@ export const api = {
 
   listPipelines: () => request<PipelineOut[]>("/pipelines"),
   getPipeline: (ref: string) => request<PipelineOut>(`/pipelines/${encodeURIComponent(ref)}`),
+  patchPipeline: (ref: string, body: PipelinePatch) =>
+    request<PipelineOut>(`/pipelines/${encodeURIComponent(ref)}`, { method: "PATCH", body: JSON.stringify(body) }),
   listVersions: (ref: string) => request<VersionOut[]>(`/pipelines/${encodeURIComponent(ref)}/versions`),
   getVersion: (ref: string, number: number) =>
     request<PipelineIR>(`/pipelines/${encodeURIComponent(ref)}/versions/${number}`),
 
   createRun: (body: RunCreate) => request<RunOut>("/runs", { method: "POST", body: JSON.stringify(body) }),
-  listRuns: (params: { pipeline?: string; state?: string; limit?: number; after?: string | null }) =>
-    request<Page<RunOut>>(`/runs${query(params)}`),
+  listRuns: (params: {
+    pipeline?: string;
+    state?: string;
+    /** início do período (ISO; inclusivo) */
+    since?: string;
+    /** fim do período (ISO; exclusivo) */
+    until?: string;
+    limit?: number;
+    after?: string | null;
+  }) => request<Page<RunOut>>(`/runs${query(params)}`),
   getRun: (id: string) => request<RunOut>(`/runs/${encodeURIComponent(id)}`),
+  cancelRun: (id: string) => request<CancelOut>(`/runs/${encodeURIComponent(id)}:cancel`, { method: "POST" }),
+
+  listSchedules: (pipeline: string) => request<ScheduleOut[]>(`/schedules${query({ pipeline })}`),
+  createSchedule: (body: ScheduleCreate) =>
+    request<ScheduleOut>("/schedules", { method: "POST", body: JSON.stringify(body) }),
+  updateSchedule: (id: string, body: SchedulePatch) =>
+    request<ScheduleOut>(`/schedules/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteSchedule: (id: string) => request<void>(`/schedules/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  previewSchedule: (cron: string, timezone: string, signal?: AbortSignal) =>
+    request<SchedulePreview>(`/schedules:preview${query({ cron, timezone })}`, signal ? { signal } : {}),
   getLogs: (runId: string, taskId: string, attempt: number, tail?: number) =>
     request<string>(
       `/runs/${encodeURIComponent(runId)}/tasks/${encodeURIComponent(taskId)}/attempts/${attempt}/logs${query({ tail })}`,
     ),
 };
+
+/** Fluxo global de eventos (`/events`), opcionalmente filtrado pelo id da pipeline. */
+export function serverEventsPath(pipelineId?: string | null): string {
+  return `/events${query({ pipeline: pipelineId ?? undefined })}`;
+}
 
 export function runEventsPath(runId: string): string {
   return `/runs/${encodeURIComponent(runId)}/events`;

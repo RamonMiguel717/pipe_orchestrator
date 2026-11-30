@@ -13,6 +13,8 @@ if TYPE_CHECKING:
     from pipeorc.server.config import Settings
     from pipeorc.server.engine.manager import RunManager
     from pipeorc.server.events.bus import EventBus
+    from pipeorc.server.scheduler.loop import Scheduler
+    from pipeorc.server.secrets import Vault
 
 
 @dataclass
@@ -21,6 +23,8 @@ class AppState:
     session_factory: sessionmaker[Session]
     bus: EventBus
     run_manager: RunManager
+    scheduler: Scheduler
+    vault: Vault
 
 
 def get_state(request: Request) -> AppState:
