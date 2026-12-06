@@ -267,6 +267,19 @@ class RunManager:
             values[name] = self.vault.decrypt(secret.ciphertext)
         return values, missing
 
+    async def _executors_error(self, ir: PipelineIR) -> str | None:
+        for kind in sorted({tk.executor.kind for tk in ir.tasks}):
+            executor = self.executors.get(kind)
+            if executor is None:
+                return t("engine.executor_missing", kind=kind)
+            try:
+                health = await executor.health()
+            except Exception as e:  # noqa: BLE001 - diagnóstico nunca derruba o engine
+                return t("engine.executor_unavailable", kind=kind, reason=str(e))
+            if health.status != "ready":
+                return t("engine.executor_unavailable", kind=kind, reason=health.message)
+        return None
+
     def _stopped_task_state(self, active: ActiveRun) -> tuple[TaskState, str]:
         if active.stop_reason == STOP_CANCEL:
             return TaskState.CANCELLED, t("engine.cancelled")
@@ -290,14 +303,16 @@ class RunManager:
             needed: set[str] = set()
             for tk in ir.tasks:
                 needed |= secret_refs(tk)
-            start_error: str | None
-            try:
-                secrets, missing = self._load_secrets(s, needed)
-            except VaultError as e:
-                secrets, missing = {}, []
-                start_error = str(e)
-            else:
-                start_error = t("engine.secrets_missing", names=", ".join(missing)) if missing else None
+            # executores: um passo Docker com o Docker parado falha o run antes de começar (S1-11)
+            start_error = await self._executors_error(ir)
+            secrets: dict[str, str] = {}
+            if start_error is None:
+                try:
+                    secrets, missing = self._load_secrets(s, needed)
+                except VaultError as e:
+                    start_error = str(e)
+                else:
+                    start_error = t("engine.secrets_missing", names=", ".join(missing)) if missing else None
             if start_error is not None:
                 for tr in run.task_runs:
                     tr.state = TaskState.SKIPPED
@@ -555,12 +570,15 @@ class RunManager:
         log_file = log_path.open("a", encoding="utf-8")
         loop = asyncio.get_running_loop()
 
-        async def on_log(line: str) -> None:
+        async def on_log(line: str, ts: datetime | None = None) -> None:
             line = mask(line, secret_values)
-            stamp = datetime.now().isoformat(timespec="milliseconds")
+            stamp = (ts or datetime.now()).isoformat(timespec="milliseconds")
             await loop.run_in_executor(None, log_file.write, f"{stamp} {line}\n")
             log_file.flush()
             self.bus.publish("log", run_id=run_id, task_id=task.id, attempt=number, line=line, ts=stamp)
+
+        def on_event(kind: str, **payload: Any) -> None:
+            self.bus.publish(kind, run_id=run_id, task_id=task.id, attempt=number, **payload)
 
         self._set_attempt_running(run_id, task.id, att_id)
         ctx = AttemptContext(
@@ -573,6 +591,8 @@ class RunManager:
             timeout_s=task.timeout_s,
             env=resolved.env,
             executor_spec=task.executor.model_dump(mode="json"),
+            task_type=task.type,
+            on_event=on_event,
         )
         active.attempts[task.id] = (executor, ctx.attempt_key)
         try:
@@ -603,6 +623,8 @@ class RunManager:
             error = t("engine.shutdown")
         elif result.timed_out:
             error = t("engine.timeout", seconds=task.timeout_s)
+        elif result.error:
+            error = result.error
         elif result.exit_code == 2:
             error = t("engine.protocol_error")
         else:

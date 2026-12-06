@@ -4,10 +4,19 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-OnLog = Callable[[str], Awaitable[None]]
+
+class OnLog(Protocol):
+    """Recebe uma linha do passo. `ts` (hora local, sem fuso) é quando a linha foi escrita, se o executor
+    souber; sem ele, vale a hora em que a linha chegou."""
+
+    def __call__(self, line: str, ts: datetime | None = None) -> Awaitable[None]: ...
+
+
+OnEvent = Callable[..., None]  # (tipo, **dados) -> evento no bus, ex.: pull.progress
 
 
 @dataclass
@@ -21,6 +30,8 @@ class AttemptContext:
     timeout_s: int | None
     env: dict[str, str] = field(default_factory=dict)
     executor_spec: dict[str, Any] = field(default_factory=dict)
+    task_type: str = "step"
+    on_event: OnEvent | None = None
 
     @property
     def attempt_key(self) -> str:
@@ -31,11 +42,11 @@ class AttemptContext:
 class AttemptResult:
     exit_code: int
     timed_out: bool = False
-    error: str | None = None
+    error: str | None = None  # motivo legível quando o executor sabe mais que o código de saída
 
     @property
     def ok(self) -> bool:
-        return self.exit_code == 0 and not self.timed_out
+        return self.exit_code == 0 and not self.timed_out and self.error is None
 
 
 @dataclass

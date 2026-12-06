@@ -12,7 +12,7 @@ Cada decisão relevante fica em um arquivo curto: contexto, opções, decisão, 
 | [0006](ADR-0006-persistencia.md) | Persistência | `Aceito` | SQLite (WAL) + SQLAlchemy 2 + Alembic; logs e artefatos em arquivos; Postgres na Fase 2 |
 | [0007](ADR-0007-interface-web.md) | Interface web | `Aceito` | React + TypeScript + Vite, React Flow para grafo/blocos, Monaco para código; servida pelo servidor |
 | [0008](ADR-0008-protocolo-da-api.md) | Protocolo da API | `Aceito` | REST JSON `/api/v1` + OpenAPI; eventos e logs por SSE; token Bearer |
-| [0009](ADR-0009-runner-e-executores.md) | Runner e executores | `Aceito` | Runner único sem dependências (`module`/`inline`); Local por subprocesso; Docker com runner montado em qualquer imagem Python |
+| [0009](ADR-0009-runner-e-executores.md) | Runner e executores | `Aceito` (Emenda 1 aceita em 2026-12-06) | Runner único sem dependências (`module`/`inline`); Local por subprocesso; Docker com runner montado em qualquer imagem Python |
 | [0010](ADR-0010-engine-e-agendador.md) | Engine e agendador | `Aceito` | Engine assíncrono no processo do servidor; agendador próprio com `croniter` e política de disparos perdidos |
 | [0011](ADR-0011-cli-e-distribuicao.md) | CLI e distribuição | `Aceito` | CLI `pipeorc` com Typer; pip/pipx no MVP; instalador Windows e imagem Docker do servidor na Fase 2 |
 | [0012](ADR-0012-direcoes-comerciais.md) | Direções comerciais que afetam a arquitetura (P6) | `Aceito` | Open-core; fronteira de plugins por entry points; sem telemetria no MVP; dados prontos para multiusuário |

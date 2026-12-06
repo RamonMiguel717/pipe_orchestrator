@@ -1,7 +1,7 @@
 {
   "name": "pipeorc-web",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Interface web do pipeorc (React + TypeScript + Vite). O build é servido pelo servidor Python em /.",
   "type": "module",
   "scripts": {

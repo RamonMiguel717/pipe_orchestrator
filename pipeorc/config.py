@@ -46,6 +46,10 @@ class Settings:
     scheduler_tick_s: float = 15.0
     retention_days: int | None = None
     retention_max_runs: int | None = None
+    # Sprint 1 — executor Docker (DoR-2)
+    docker_memory: str = "1g"
+    docker_cpus: float = 1.0
+    docker_keep_failed_containers: bool = False
 
     @property
     def config_path(self) -> Path:
@@ -83,7 +87,14 @@ class Settings:
         return {
             "server": {"host": self.host, "port": self.port, "log_level": self.log_level},
             "auth": {"token": self.token or ""},
-            "executor": {"local": {"python": self.local_python}},
+            "executor": {
+                "local": {"python": self.local_python},
+                "docker": {
+                    "memory": self.docker_memory,
+                    "cpus": self.docker_cpus,
+                    "keep_failed_containers": self.docker_keep_failed_containers,
+                },
+            },
             "limits": {
                 "max_parallel_runs": self.max_parallel_runs,
                 "max_parallel_tasks": self.max_parallel_tasks,
@@ -112,6 +123,12 @@ def load_settings(home: Path | None = None, **overrides: Any) -> Settings:
         s.log_level = str(server.get("log_level", s.log_level))
         s.token = data.get("auth", {}).get("token") or None
         s.local_python = str(data.get("executor", {}).get("local", {}).get("python", s.local_python))
+        docker_cfg = data.get("executor", {}).get("docker", {})
+        s.docker_memory = str(docker_cfg.get("memory", s.docker_memory))
+        s.docker_cpus = float(docker_cfg.get("cpus", s.docker_cpus))
+        s.docker_keep_failed_containers = bool(
+            docker_cfg.get("keep_failed_containers", s.docker_keep_failed_containers)
+        )
         limits = data.get("limits", {})
         s.max_parallel_runs = int(limits.get("max_parallel_runs", s.max_parallel_runs))
         s.max_parallel_tasks = int(limits.get("max_parallel_tasks", s.max_parallel_tasks))

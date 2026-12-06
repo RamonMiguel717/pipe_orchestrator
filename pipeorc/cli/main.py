@@ -130,14 +130,28 @@ def init(home: HomeOpt = None) -> None:
 
 
 @app.command()
-def doctor(home: HomeOpt = None, as_json: JsonOpt = False) -> None:
-    """Diagnostica Python, diretório de dados, porta, Docker e o servidor."""
+def doctor(
+    home: HomeOpt = None,
+    as_json: JsonOpt = False,
+    clean: Annotated[bool, typer.Option("--clean", help=t("cli.doctor.clean"))] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help=t("cli.doctor.yes"))] = False,
+) -> None:
+    """Diagnostica Python, diretório de dados, porta, Docker, contêineres esquecidos e o servidor."""
     from pipeorc.cli import local_ops
-    from pipeorc.doctor import checks_as_dicts, run_checks
+    from pipeorc.doctor import checks_as_dicts, orphan_containers, remove_containers, run_checks
 
     s = _settings(home)
     checks = run_checks(s.home, s.host, s.port)
     alive = local_ops.server_alive(s)
+    docker_ready = any(c.name == "docker" and c.data.get("status") == "ready" for c in checks)
+    orphans = orphan_containers(s.home, bool(alive)) if docker_ready else []
+    if clean and orphans:
+        if not yes and not as_json and not typer.confirm(t("docker.orphans_confirm", count=len(orphans))):
+            raise typer.Exit(EXIT_FAIL)
+        removed = remove_containers([c.id for c in orphans])
+        if not as_json:
+            console.print(t("docker.orphans_removed", count=removed))
+        orphans = orphan_containers(s.home, bool(alive))
     server_check: dict[str, Any] = {
         "name": "server",
         "status": "ok" if alive else "warn",
@@ -153,6 +167,17 @@ def doctor(home: HomeOpt = None, as_json: JsonOpt = False) -> None:
         "data": {},
     }
     rows = checks_as_dicts(checks) + [server_check, token_check]
+    if docker_ready:
+        names = ", ".join(c.name for c in orphans)
+        found = f"{t('docker.orphans_found', count=len(orphans))} {names}. {t('docker.orphans_hint')}"
+        rows.append(
+            {
+                "name": "containers",
+                "status": "warn" if orphans else "ok",
+                "message": found if orphans else t("docker.orphans_none"),
+                "data": {"orphans": [c.__dict__ for c in orphans]},
+            }
+        )
     if as_json:
         _print_json(rows)
         return
@@ -410,14 +435,41 @@ def _parse_params(items: list[str]) -> dict[str, Any]:
     return params
 
 
+def _pull_line(p: dict[str, Any], seen: dict[str, int]) -> str | None:
+    """Progresso do download da imagem (S1-04): uma linha a cada 10% para não inundar o terminal.
+
+    Início e fim já aparecem no log do passo ("Baixando a imagem…", "Imagem … baixada em N s").
+    """
+    key = f"{p.get('task_id')}:{p.get('image')}"
+    status = p.get("status")
+    if status == "started":
+        seen[key] = 0
+        return None
+    if status == "done":
+        return None
+    if status == "failed":
+        return t("cli.watch.pull_failed", image=p.get("image"), error=p.get("error") or "")
+    percent = p.get("percent")
+    if isinstance(percent, int) and percent >= seen.get(key, 0) + 10:
+        seen[key] = percent - percent % 10
+        return t("cli.watch.pull_progress", image=p.get("image"), percent=percent)
+    return None
+
+
 def _watch(api: ApiClient, run_id: str) -> str:
     """Acompanha um run por SSE e devolve o estado final."""
     final = None
+    pulls: dict[str, int] = {}
     try:
         for ev in api.run_events(run_id, include_logs=True):
             if ev.event == "log":
                 p = ev.json()
                 console.print(f"  [dim]{escape(p['task_id'])}[/dim] │ {escape(p['line'])}", highlight=False)
+            elif ev.event == "pull.progress":
+                p = ev.json()
+                line = _pull_line(p, pulls)
+                if line:
+                    console.print(f"  [dim]{escape(p['task_id'])}[/dim] │ [cyan]{escape(line)}[/cyan]")
             elif ev.event == "task.state":
                 p = ev.json()
                 err = p.get("error")

@@ -77,11 +77,7 @@ def create_run(
             raise ApiError(
                 409,
                 "executor_unavailable",
-                t(
-                    "api.run.executor_unavailable",
-                    kind=task.executor.kind,
-                    reason="chega na Sprint 1" if task.executor.kind == "docker" else "não configurado",
-                ),
+                t("api.run.executor_unavailable", kind=task.executor.kind, reason="não configurado"),
             )
     run = repo.create_run(session, pipe, version, body.params, trigger=body.trigger)
     session.commit()

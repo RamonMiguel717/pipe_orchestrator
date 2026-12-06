@@ -65,3 +65,18 @@ Executores adicionais (remoto, Kubernetes) entram por entry point `pipeorc.execu
 ## Relacionados
 
 ADR-0002, ADR-0004, ADR-0005, ADR-0006, ADR-0010; spikes A/B/C; blocos B05, B06, B12.
+
+## Emenda 1 — artefatos entre contêiner e máquina (Sprint 1) — `Aceita` pelo PO em 2026-12-06, depois do gate da Sprint 1
+
+**Contexto.** Na pipeline mista do critério S1-02 (Local → Docker → Local), um passo em contêiner precisa ler o artefato (ex.: um DataFrame em pickle) produzido por um passo anterior, e o passo seguinte precisa achar o artefato que o contêiner produziu. Com só as três montagens previstas acima, o contêiner não enxerga o diretório das outras tarefas, e o runner registraria o artefato com um caminho que só existe dentro do contêiner.
+
+**Mudança aditiva** (o executor Local e o runner antigo continuam funcionando sem ela):
+
+- O diretório do run é montado **só leitura** em `/pipeorc/run`, além da tentativa em `/work`.
+- O executor grava em `task.json` os caminhos do contêiner e o campo `attempt_dir` (a tentativa, relativa ao diretório do run); o original fica em `task.host.json`, para depuração.
+- O runner, quando recebe `attempt_dir`, registra os artefatos como `<attempt_dir>/artifacts/<arquivo>`, um caminho que vale dentro e fora do contêiner.
+- O pacote montado em `/opt/pipeorc/pipeorc` é só o `pipeorc` (não a pasta inteira do projeto do produto).
+
+**Também nesta sprint, sem mudar este ADR:** o progresso do download da imagem é o evento `pull.progress` (aditivo na API de eventos, ADR-0008), e o horário de cada linha de log vem do Docker (nota de implementação da Sprint 1, I-26).
+
+**Consequência.** O contêiner lê os artefatos de todas as tarefas do run, mas não consegue alterá-los. Nota de implementação da Sprint 1, I-19 a I-21.

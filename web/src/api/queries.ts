@@ -48,7 +48,7 @@ export function invalidatePipelineSummaries(queryClient: QueryClient, refs: Arra
 }
 
 export function useInfo() {
-  return useQuery({ queryKey: queryKeys.info, queryFn: api.info, staleTime: 30_000, refetchInterval: 60_000 });
+  return useQuery({ queryKey: queryKeys.info, queryFn: api.info, staleTime: 15_000, refetchInterval: 30_000 });
 }
 
 export function usePipelines() {

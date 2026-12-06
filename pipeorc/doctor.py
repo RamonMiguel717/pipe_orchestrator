@@ -1,6 +1,6 @@
 """Diagnóstico de ambiente (B06/B14) — usado pela CLI (`pipeorc doctor`) e pelo servidor (`/info`).
 
-Só biblioteca padrão; o SDK do Docker (Sprint 1) é opcional.
+Só biblioteca padrão no topo; o SDK do Docker (dependência do produto desde a Sprint 1) é importado na hora.
 """
 
 from __future__ import annotations
@@ -14,6 +14,13 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+PING_TIMEOUT_S = 20
+# rótulos dos contêineres do produto (S1-09); a instalação é identificada pela pasta de dados
+LABEL_MANAGED = "pipeorc.managed"
+LABEL_HOME = "pipeorc.home"
+LABEL_RUN = "pipeorc.run"
+LABEL_TASK = "pipeorc.task"
+LABEL_ATTEMPT = "pipeorc.attempt"
 SYNC_FOLDER_MARKERS = ("onedrive", "dropbox", "google drive", "googledrive", "icloud", "box sync")
 
 
@@ -46,6 +53,7 @@ def docker_status() -> DockerStatus:
             for p in (
                 r"C:\Program Files\Docker\Docker\Docker Desktop.exe",
                 os.path.expandvars(r"%LOCALAPPDATA%\Docker\Docker Desktop.exe"),
+                os.path.expandvars(r"%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe"),
             )
         )
         engine_reachable = bool(info["engine_pipe"])
@@ -54,10 +62,11 @@ def docker_status() -> DockerStatus:
         engine_reachable = bool(info["engine_socket"])
 
     try:
-        import docker  # SDK opcional (Sprint 1)
+        import docker
 
         try:
-            client = docker.from_env(timeout=5)
+            # o Docker Desktop em economia de recursos leva alguns segundos para acordar
+            client = docker.from_env(timeout=PING_TIMEOUT_S)
             client.ping()
             v = client.version()
             info["server_version"] = v.get("Version")
@@ -70,7 +79,10 @@ def docker_status() -> DockerStatus:
         info["sdk"] = "ausente"
         if engine_reachable and info.get("cli_on_path"):
             return DockerStatus(
-                "ready", "Docker parece disponível (CLI e engine detectados; SDK chega na Sprint 1).", info
+                "unknown",
+                "Docker parece disponível, mas o pacote Python 'docker' não está instalado. "
+                "Reinstale o pipeorc para corrigir.",
+                info,
             )
 
     if platform.system() == "Windows":
@@ -109,6 +121,57 @@ def docker_status() -> DockerStatus:
         f"Não foi possível falar com o Docker: {info.get('sdk_error', 'motivo desconhecido')}",
         info,
     )
+
+
+def home_label(home: Path) -> str:
+    """Identifica a instalação dona do contêiner: várias pastas de dados podem dividir o mesmo Docker."""
+    import hashlib
+
+    return hashlib.sha1(str(home.resolve()).encode("utf-8")).hexdigest()[:12]
+
+
+@dataclass
+class ProductContainer:
+    id: str
+    name: str
+    status: str
+    run_id: str
+    task_id: str
+
+
+def product_containers(home: Path) -> list[ProductContainer]:
+    """Contêineres desta instalação, em qualquer estado. Exige Docker pronto."""
+    import docker
+
+    client = docker.from_env(timeout=PING_TIMEOUT_S)
+    found = client.containers.list(
+        all=True, filters={"label": [f"{LABEL_MANAGED}=1", f"{LABEL_HOME}={home_label(home)}"]}
+    )
+    return [
+        ProductContainer(
+            str(c.id), str(c.name), str(c.status), c.labels.get(LABEL_RUN, ""), c.labels.get(LABEL_TASK, "")
+        )
+        for c in found
+    ]
+
+
+def orphan_containers(home: Path, server_alive: bool) -> list[ProductContainer]:
+    """Sem run ativo: os que já terminaram (ex.: mantidos para depuração) e, com o servidor parado, todos."""
+    return [c for c in product_containers(home) if not server_alive or c.status != "running"]
+
+
+def remove_containers(ids: list[str]) -> int:
+    import docker
+
+    client = docker.from_env(timeout=PING_TIMEOUT_S)
+    removed = 0
+    for cid in ids:
+        try:
+            client.containers.get(cid).remove(force=True)
+            removed += 1
+        except Exception:  # noqa: BLE001 - já removido
+            pass
+    return removed
 
 
 def is_sync_folder(path: Path) -> bool:

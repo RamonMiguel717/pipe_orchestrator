@@ -2,11 +2,11 @@
 
 | Campo | Valor |
 |---|---|
-| Status | `Aprovado` — Gate 2 em 2026-11-22 (spike B.2 segue pendente de Docker na máquina do PO) |
-| Versão | 1.0 |
+| Status | `Aprovado` — Gate 2 em 2026-11-22; spike B.2 executado com sucesso em 2026-12-06 |
+| Versão | 1.1 |
 | Data | 2026-11-22 |
 | Código | [spikes/](../../spikes/README.md) (descartável) |
-| Ambiente | Windows 10, Python 3.14.4, venv `spikes/.venv` com `docker 7.2.0`, `jsonschema 4.26.0`, `pyyaml 6.0.4`. Docker **não instalado**; WSL2 presente. |
+| Ambiente | Windows 10, Python 3.14.4, venv `spikes/.venv` com `docker 7.2.0`, `jsonschema 4.26.0`, `pyyaml 6.0.4`. Docker **não instalado** em 2026-11-22; WSL2 presente. Desde 2026-12-06: Docker Desktop instalado, motor 29.10.1 (linux/amd64). |
 
 ## Spike A — Tags por decorators → descoberta → IR
 
@@ -107,14 +107,17 @@ Duas rodadas: **v0.2** (ordem sequencial por padrão + `with parallel()`) e, ap�
 
 | Item | Resultado |
 |---|---|
-| B.1 nesta máquina | `not_installed`. Mensagem: "Docker não está instalado nesta máquina. O executor Docker ficará indisponível até instalar o Docker Desktop. O WSL2 está presente, que é o pré-requisito do Docker Desktop." |
-| B.2 nesta máquina | **Bloqueado** (sai com código 3 e a mesma mensagem). Script pronto para rodar assim que o Docker existir. |
+| B.1 nesta máquina (2026-11-22) | `not_installed`. Mensagem: "Docker não está instalado nesta máquina. O executor Docker ficará indisponível até instalar o Docker Desktop. O WSL2 está presente, que é o pré-requisito do Docker Desktop." |
+| B.2 nesta máquina (2026-11-22) | **Bloqueado** (sai com código 3 e a mesma mensagem). Script pronto para rodar assim que o Docker existir. |
+| B.1 em 2026-12-06, com Docker Desktop instalado | `ready`: "Docker disponível (servidor 29.10.1, linux/amd64)". Motor no WSL2 com 4 CPUs e cerca de 2 GB de memória |
+| B.2 em 2026-12-06 | **Passou** nas três execuções: diretório montado em `/work`, `inputs.json` lido, variável de ambiente entregue, logs em tempo real com horário, código de saída 0, `outputs.json` lido de volta (`total 360.0`), contêiner removido. Imagem `python:3.12-slim` já presente (179 MB). Tempo até o primeiro log: 9,9 s na primeira execução (motor recém-ligado), depois 3,4 s e 1,4 s; total 10,9 s, 4,4 s e 2,4 s |
 
 ### Conclusões para a arquitetura
 
 1. O caminho "Docker ausente" **já está resolvido** e vira o comando `pipeorc doctor` e o aviso na interface (B06/B14).
 2. O protocolo do runner (diretório montado + arquivos JSON + stdout como log + código de saída) é o mesmo para Local e Docker, o que mantém o Engine indiferente ao executor. → ADR-0009.
-3. **Risco K3 (Docker no Windows) continua aberto** até o B.2 rodar na máquina do PO. Vira pré-condição da Sprint 1 (pendência A1 do plano da etapa).
+3. **Risco K3 (Docker no Windows) fechado em 2026-12-06:** o B.2 rodou na máquina do PO; a pendência A1 está atendida e a Sprint 1 deixa de estar bloqueada.
+4. Novo ponto para a Sprint 1: a primeira tarefa depois de ligar o motor leva cerca de 10 s até o primeiro log. A interface deve mostrar "iniciando contêiner" nesse intervalo, para não parecer travada.
 
 ## Impacto consolidado nas decisões
 
@@ -124,4 +127,4 @@ Duas rodadas: **v0.2** (ordem sequencial por padrão + `with parallel()`) e, ap�
 | IR em JSON canônico, YAML para import/export, schema gerado dos modelos | Spike C |
 | Runner único com `code.kind` ∈ {module, inline} | Spikes A + C |
 | Diagnóstico de ambiente como funcionalidade de produto | Spike B.1 |
-| Sprint 1 (Docker) depende de Docker instalado; K3 segue aberto | Spike B.2 |
+| Sprint 1 (Docker) depende de Docker instalado; K3 fechado em 2026-12-06 com o B.2 passando na máquina do PO | Spike B.2 |

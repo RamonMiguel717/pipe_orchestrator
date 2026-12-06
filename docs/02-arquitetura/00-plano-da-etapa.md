@@ -32,7 +32,7 @@ Transformar os blocos funcionais aprovados na Etapa 1 em uma arquitetura concret
 |---|---|---|
 | A — Tags (v0.1) | Decorators descrevem tarefa, tipo, dependências e executor, e viram IR com erros claros? | **Sim**, mas a forma (`Pipeline` + `inputs=`/`after=`) foi considerada pesada pelo PO. Superado por A2. |
 | A2 — Tags simples | Tags nuas (`@step`, `@test`, `@pipeline`) com o grafo **inferido** dão ao usuário simplicidade e ao sistema a visualização completa? | **Sim.** Só dados ordenam (T4), `@test` como portão, `wait_for=` para ordem sem dados, 8 erros claros, modo de desenvolvimento sem servidor. |
-| B — Docker | Rodamos uma tarefa em contêiner com volume, env, logs em tempo real e código de saída? O que o usuário vê sem Docker? | **Parcial.** Diagnóstico validado (Docker ausente nesta máquina, WSL2 presente). Execução real bloqueada até instalar o Docker Desktop. |
+| B — Docker | Rodamos uma tarefa em contêiner com volume, env, logs em tempo real e código de saída? O que o usuário vê sem Docker? | **Concluído em 2026-12-06.** Diagnóstico validado sem Docker (2026-11-22) e com Docker (`ready`); execução real passou na máquina do PO. |
 | C — IR | Tags e blocos geram a mesma IR validável por esquema? | **Sim.** Equivalência semântica provada; única diferença é a referência de código (módulo vs inline), tratada pelo runner. |
 
 Detalhes em [relatorio-spikes.md](relatorio-spikes.md).
@@ -59,6 +59,6 @@ Consequências de T4 **confirmadas pelo PO** em 2026-11-22 ([ADR-0003](adr/ADR-0
 
 | # | Pendência | Responsável | Quando é necessária |
 |---|---|---|---|
-| A1 | Instalar o **Docker Desktop** nesta máquina (WSL2 já está presente) e executar `spikes/spike_b_docker/run_task_in_docker.py` para fechar o spike B | PO | Antes da Sprint 1 — **aberta** |
+| A1 | Instalar o **Docker Desktop** nesta máquina (WSL2 já está presente) e executar `spikes/spike_b_docker/run_task_in_docker.py` para fechar o spike B | PO | Antes da Sprint 1 — **resolvida em 2026-12-06** |
 | A2 | Decidir se o repositório terá remoto no GitHub (necessário para CI em nuvem; opcional para CI local) | PO | Sprint 0 — **aberta, não bloqueia**: a Sprint 0 começa com git local e o remoto pode ser adicionado a qualquer momento |
 | A3 | Idioma da interface e das mensagens da CLI | PO | **Decidido no Gate 2 (recomendação aceita):** pt-BR com catálogo de textos; código, API e identificadores em inglês |

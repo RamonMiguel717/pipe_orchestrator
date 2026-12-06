@@ -1,7 +1,8 @@
 """Executa UMA tentativa de tarefa a partir de um diretório de trabalho (ADR-0009). SÓ BIBLIOTECA PADRÃO.
 
 Diretório da tentativa:
-  task.json     {"task_id", "attempt", "code": {...}, "params": {...}, "project_dir": "...", "run_dir": "..."}
+  task.json     {"task_id", "attempt", "code": {...}, "params": {...}, "project_dir": "...", "run_dir": "...",
+                 "attempt_dir": "<tarefa>/attempt-<n>" (só no contêiner: tentativa relativa ao run_dir)}
   inputs.json   {parâmetro: valor | {"$artifact": "<caminho relativo ao run_dir>", "format": "pickle"}}
   outputs.json  escrito aqui: valor JSON, ou referência a artefato quando não serializável
   artifacts/    arquivos produzidos
@@ -117,7 +118,7 @@ def _load_callable(code: dict[str, Any], project_dir: Path | None, workdir: Path
     raise ProtocolError(f"tipo de código desconhecido: {kind}")
 
 
-def _write_output(result: Any, workdir: Path, run_dir: Path) -> None:
+def _write_output(result: Any, workdir: Path, run_dir: Path, attempt_dir: str | None = None) -> None:
     out = workdir / "outputs.json"
     try:
         out.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
@@ -129,7 +130,10 @@ def _write_output(result: Any, workdir: Path, run_dir: Path) -> None:
     target = artifacts / "output.pkl"
     with target.open("wb") as fh:
         pickle.dump(result, fh)
-    rel = os.path.relpath(target, run_dir).replace(os.sep, "/")
+    if attempt_dir:  # contêiner: a tentativa fica em /work, fora do diretório do run montado
+        rel = f"{attempt_dir.rstrip('/')}/artifacts/{target.name}"
+    else:
+        rel = os.path.relpath(target, run_dir).replace(os.sep, "/")
     out.write_text(
         json.dumps({"$artifact": rel, "format": "pickle", "type": type(result).__name__}), encoding="utf-8"
     )
@@ -159,7 +163,7 @@ def run(workdir: Path) -> int:
     kwargs.update({k: _resolve_secret(v) for k, v in (task.get("params") or {}).items()})
     # a função decorada executa de verdade fora do modo de construção
     result = fn(**kwargs)
-    _write_output(result, workdir, run_dir)
+    _write_output(result, workdir, run_dir, task.get("attempt_dir"))
     return EXIT_OK
 
 

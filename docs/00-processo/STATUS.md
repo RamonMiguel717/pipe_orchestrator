@@ -1,6 +1,6 @@
 # STATUS — acompanhamento do projeto
 
-Atualizado em: **2026-11-30**
+Atualizado em: **2026-12-06**
 
 ## Visão geral
 
@@ -12,8 +12,8 @@ Atualizado em: **2026-11-30**
 | 3. Critérios de aceite | [00-plano-da-etapa.md](../03-criterios-aceite/00-plano-da-etapa.md), [01-definition-of-ready.md](../03-criterios-aceite/01-definition-of-ready.md), [02-definition-of-done.md](../03-criterios-aceite/02-definition-of-done.md), [sprint-0](../03-criterios-aceite/sprint-0.md) a [sprint-5](../03-criterios-aceite/sprint-5.md) | `Aprovado` | **Gate 3 aprovado em 2026-11-23** |
 | 4–6. Sprint 0 — esqueleto andante | [critérios + evidências](../03-criterios-aceite/sprint-0.md), [nota de implementação](../04-desenvolvimento/sprint-0.md), [relatório de testes](../05-testes/sprint-0.md), [retrospectiva](../06-refinamento/sprint-0.md), [CHANGELOG](../../CHANGELOG.md) | `Aprovado` | **Gate da Sprint 0 aprovado em 2026-11-25**; código commitado no branch `sprint-0` (DoD F7) |
 | 4–6. Sprint 2 — agendamento, confiabilidade e segredos | [critérios + evidências](../03-criterios-aceite/sprint-2.md), [nota de implementação](../04-desenvolvimento/sprint-2.md), [relatório de testes](../05-testes/sprint-2.md), [retrospectiva](../06-refinamento/sprint-2.md), [CHANGELOG](../../CHANGELOG.md) | `Aprovado` | Gate da Sprint 2 aprovado em 2026-11-30; código commitado no branch `sprint-2` (DoD F7); antecipada pelo PO em 2026-11-25 |
-| 4–6. Sprint 1 — executor Docker | [critérios](../03-criterios-aceite/sprint-1.md) | **Bloqueada** | Pré-condição A1: Docker Desktop não instalado (conferido em 2026-11-30); herda a ressalva S2-12 |
-| 4–6. Sprint 3 — construtor de blocos | [critérios](../03-criterios-aceite/sprint-3.md) | Liberada (pré-condições: Sprints 0 e 2 aprovadas) | Aguarda a escolha do PO |
+| 4–6. Sprint 1 — executor Docker | [critérios + evidências](../03-criterios-aceite/sprint-1.md), [nota de implementação](../04-desenvolvimento/sprint-1.md), [relatório de testes](../05-testes/sprint-1.md), [retrospectiva](../06-refinamento/sprint-1.md), [CHANGELOG](../../CHANGELOG.md) | `Aprovado` | Gate da Sprint 1 aprovado em 2026-12-06; código commitado no branch `sprint-1` e enviado ao GitHub a pedido do PO (DoD F7); escolhida pelo PO antes da Sprint 3; herdou S0-31, S2-12, D-3, D-6 e D-8 |
+| 4–6. Sprint 3 — construtor de blocos | [critérios](../03-criterios-aceite/sprint-3.md) | Liberada; adiada | O PO a escolheu em 2026-12-06 e, no mesmo dia, pôs a Sprint 1 antes dela. O branch `sprint-3`, vazio, foi removido e será recriado a partir da Sprint 1 |
 | 4–6. Sprints 4 e 5 | — | Não iniciadas | — |
 | 7. Entrega final | — | Não iniciada | — |
 
@@ -38,33 +38,51 @@ Atualizado em: **2026-11-30**
 | Defeitos achados e corrigidos | 8 (4 deles só pela inspeção visual e pela demonstração), mais 3 lacunas de verificação fechadas |
 | Versão | 0.2.0 |
 
+## Sprint 1 em números (gate aprovado em 2026-12-06)
+
+| Item | Valor |
+|---|---|
+| Critérios | 15 `Aceito`; herdados S0-31, S2-12, D-3 e D-6 atendidos, D-8 mitigado |
+| Testes Python | 285 passaram e 1 pulado no Windows (141 unitários, 87 integração, 25 em `tests/docker`, 2 equivalência, 31 de navegador); 32 usam o Docker real e pulam com motivo sem ele |
+| Cobertura | 92 % no total; todos os pisos da DoD atendidos (90 % sem Docker) |
+| Testes da interface | 62 passaram (8 arquivos) |
+| Defeitos achados e corrigidos | 8 (C-6 a C-13 na nota de implementação); 2 deles (C-11 e C-12) só pela demonstração e pela inspeção visual |
+| Versão | 0.3.0 |
+
 ## Spikes (P2)
 
 | Spike | Estado | Observação |
 |---|---|---|
 | A — Tags (forma explícita) | Concluído, superado | Forma considerada pesada pelo PO; conclusões sobre descoberta mantidas |
 | A2 — Tags simples com inferência | Concluído, OK (v0.3) | Virou o SDK de produto na Sprint 0 |
-| B — Docker | B.1 concluído; **B.2 bloqueado** | Docker Desktop não instalado nesta máquina (WSL2 presente). Pendência A1 do PO antes da Sprint 1 |
+| B — Docker | Concluído, OK (B.2 em 2026-12-06) | Docker Desktop 29.10.1 na máquina do PO; primeiro log em 9,9 s com o motor recém-ligado, 1,4–3,4 s depois. Risco K3 fechado |
 | C — IR unificada | Concluído, OK | Virou o teste de equivalência da Sprint 0 |
 
 ## Próxima ação
 
-**Product Owner:** escolher a próxima sprint: a Sprint 3 (construtor de blocos) está liberada; a Sprint 1 continua bloqueada até o Docker Desktop ser instalado (A1). Continua aberto: integrar `sprint-0` e `sprint-2` ao `main`.
+**Product Owner:** decidir o débito D-22 (aviso de compartilhamento de pastas do Docker Desktop: opção A, o `doctor` orienta; opção B, o executor copia os arquivos), na [retrospectiva](../06-refinamento/sprint-1.md). Continua aberto: integrar `sprint-1` (que já contém as Sprints 0 e 2) ao `main`.
 
-**Agente:** iniciar a sprint que o PO escolher, a partir do branch `sprint-2`.
+**Agente:** Sprint 3 (construtor de blocos) a partir do branch `sprint-1`, quando o PO a iniciar: DoR, depois a P-1 e os débitos herdados listados nos [critérios da Sprint 3](../03-criterios-aceite/sprint-3.md).
 
 ## Pendências abertas
 
 | # | Pendência | Responsável | Necessária para |
 |---|---|---|---|
-| A1 | Instalar Docker Desktop e rodar `spikes/spike_b_docker/run_task_in_docker.py` | PO | Sprint 1 (pré-condição dura; fecha risco K3) |
-| A2 | Repositório com remoto no GitHub? | PO | Não bloqueia; habilita CI em nuvem (D-7) |
 | R-1 | Mover o projeto para fora do OneDrive, ou excluir `.venv` e `web\node_modules` da sincronização | PO | Recomendado; não bloqueia |
 
 ## Decisões recentes
 
 | Data | Decisão |
 |---|---|
+| 2026-12-06 | Sprint 1 commitada no branch `sprint-1` e enviada ao GitHub (`origin`); A2 resolvida: o remoto existe. O branch leva junto os commits das Sprints 0 e 2 |
+| 2026-12-06 | Emenda 1 do ADR-0009 aceita; P-1 aceita (vai para a Sprint 3); P-2 aceita (D-8 fechado) |
+| 2026-12-06 | `pipeorc-menu.cmd` criado a pedido do PO, para testes rápidos no Windows |
+| 2026-12-06 | Gate da Sprint 1 aprovado (15 critérios `Aceito`) |
+| 2026-12-06 | Sprint 1 entregue para o gate (versão 0.3.0) |
+| 2026-12-06 | A1 resolvida: Docker Desktop instalado pelo PO; spike B.2 passou; Sprint 1 liberada |
+| 2026-12-06 | DoR da Sprint 1 aprovado: DoR-1 (SDK do Docker obrigatório), DoR-2 (1 GB e 1 CPU por contêiner), DoR-3 (comando do `@container`), DoR-4 (`exemplos/etl_docker.py`), DoR-5 (`pip-tools`) |
+| 2026-12-06 | Ordem: Sprint 1 antes da Sprint 3 (o PO tinha iniciado a Sprint 3 e mudou ao ter o Docker funcionando) |
+| 2026-12-06 | Sprint 3 escolhida e iniciada pelo PO (branch `sprint-3`) |
 | 2026-11-30 | Gate da Sprint 2 aprovado; I-16 (roda do mouse rola a página, não move o grafo) e I-18 (`run_once` não duplica um disparo no horário) aceitas; S2-11 e S2-12 com ressalva |
 | 2026-11-25 | Ordem das sprints alterada: Sprint 2 antecipada, antes da Sprint 1 (Docker ainda ausente) |
 | 2026-11-25 | Gate da Sprint 0 aprovado; Emenda 1 do ADR-0005 (parâmetros da pipeline na IR) aceita; S0-31 com ressalva |
@@ -82,6 +100,7 @@ Atualizado em: **2026-11-30**
 | 2026-11-23 | Gate 3 (Critérios de aceite) | **Aprovado** em bloco; Sprint 0 iniciada. | — |
 | 2026-11-25 | Gate da Sprint 0 | **Aprovado.** 41 critérios `Aceito`, S0-31 `Ressalva`; Emenda 1 do ADR-0005 aceita. | S0-31 (memória por tarefa) vai para a Sprint 1 com S1-08. |
 | 2026-11-30 | Gate da Sprint 2 | **Aprovado.** 15 critérios `Aceito`, S2-11 e S2-12 `Ressalva`; decisões I-16 e I-18 aceitas. | S2-11: permissão da chave do cofre verificada só quando houver CI em Linux (D-7, D-18). S2-12: segredos no executor Docker vão para a Sprint 1. |
+| 2026-12-06 | Gate da Sprint 1 | **Aprovado.** 15 critérios `Aceito`; S0-31 e S2-12 atendidas. | Nenhuma. No mesmo dia: Emenda 1 do ADR-0009, P-1 e P-2 aceitas; D-22 aguarda decisão. |
 
 ## Registro de mudanças deste arquivo
 
@@ -102,3 +121,9 @@ Atualizado em: **2026-11-30**
 | 2026-11-30 | Sprint 2 implementada e verificada; entregue para o gate |
 | 2026-11-30 | Gate da Sprint 2 aprovado; ressalva S2-12 levada para a Sprint 1; Sprint 3 liberada |
 | 2026-11-30 | Código da Sprint 2 commitado no branch `sprint-2` (DoD F7) |
+| 2026-12-06 | Sprint 3 iniciada (DoR); A1 resolvida com o spike B.2; Sprint 1 liberada |
+| 2026-12-06 | Sprint 1 antes da Sprint 3 por decisão do PO; branch `sprint-1`; DoR da Sprint 1 em validação |
+| 2026-12-06 | DoR da Sprint 1 aprovado; Sprint 1 em andamento |
+| 2026-12-06 | Sprint 1 entregue para o gate; gate aprovado no mesmo dia |
+| 2026-12-06 | Emenda 1 do ADR-0009, P-1 e P-2 aceitas; menu `.cmd` para testes rápidos |
+| 2026-12-06 | Código da Sprint 1 commitado no branch `sprint-1` e enviado ao GitHub (DoD F7) |

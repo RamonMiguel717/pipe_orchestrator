@@ -21,6 +21,9 @@ export const ptBR = {
   "executor.status.unknown": "desconhecido",
   "executor.status.error": "erro",
   "executor.loading": "verificando executores…",
+  "executor.reasonTitle": "Por que {name} está {status}",
+  "run.pull.started": "Baixando a imagem {image}…",
+  "run.pull.progress": "Baixando a imagem {image}… {percent}%",
 
   // Conexão / token
   "connect.title": "Conectar ao pipeorc",

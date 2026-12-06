@@ -17,6 +17,15 @@ Criar uma pipeline inteira dentro do app: blocos tipados, código em cada bloco,
 - Sprints 0 e 2 aprovadas (IR, API de registro, execução e histórico estáveis).
 - Modelos de código por tipo de ação escritos (texto inicial de cada bloco).
 
+## Itens herdados da Sprint 1 (gate de 2026-12-06)
+
+| Origem | Item | Onde entra |
+|---|---|---|
+| Proposta P-1 (aceita) | Quando o run não começa (executor indisponível ou segredo inexistente), cada passo pulado mostra só "o run não começou"; o motivo completo aparece uma vez, no run (API, `run --watch` e interface) | Início da sprint, antes dos critérios do construtor |
+| Débitos D-9 e D-16 | Cruzamentos em grafos largos; altura fixa do grafo | Junto com o grafo do construtor |
+| Débito D-11 | A interface não reabre `/events` depois de o servidor reiniciar | Item técnico da sprint |
+| Débito D-17 | A CLI mostra horários em UTC (agendamentos e `pipeorc runs`) | Item técnico da sprint |
+
 ## Critérios
 
 | ID | Bloco | Critério | Verificação | Status |

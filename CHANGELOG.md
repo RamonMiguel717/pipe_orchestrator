@@ -2,6 +2,41 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Cada sprint tem a sua seção; entradas citam o ID do critério de aceite quando houver.
 
+## [Não lançado]
+
+### Adicionado
+- `pipeorc-menu.cmd`: menu para testes rápidos no Windows (abrir a interface, registrar e rodar pipelines, diagnóstico, reiniciar, atualizar o pipeorc). Pedido do PO no gate da Sprint 1.
+
+### Alterado
+- `.gitattributes` mantém `*.cmd` com CRLF; `.gitignore` ignora os arquivos `.coverage.*` de cada processo.
+
+## [0.3.0] — Sprint 1: executor Docker (2026-12-06, gate aprovado em 2026-12-06)
+
+Feita depois da Sprint 2, quando o Docker Desktop foi instalado (pendência A1 resolvida em 2026-12-06).
+
+### Adicionado
+- Executor Docker: passo com `docker="imagem"` roda em contêiner com o runner montado, sem instalar nada do produto na imagem; diretório da tentativa em `/work`, projeto em `/work/project`, artefatos de outras tarefas em `/pipeorc/run` (S1-02, S1-03).
+- Download automático da imagem ausente, com progresso no evento `pull.progress`, no `run --watch` e na página do run (S1-04).
+- Logs do contêiner em tempo real, cada linha com o horário em que foi escrita (S1-05); só o `env` da IR e os segredos chegam ao contêiner (S1-06, ressalva S2-12).
+- Tempo limite, cancelamento e remoção do contêiner em qualquer resultado; `keep_failed_containers` mantém os que falharam (S1-07).
+- Limites de memória e CPU por contêiner (`[executor.docker]`, padrão 1 GB e 1 CPU); estouro de memória falha o passo com motivo claro sem afetar o servidor (S1-08, ressalva S0-31).
+- Rótulos nos contêineres; `pipeorc doctor` lista os esquecidos e `--clean` remove (S1-09).
+- Tipo `container` (`@container(image=, command=)`): texto roda como num terminal, lista roda direto (S1-10).
+- Run com passo Docker e o Docker parado falha antes de começar, com a mensagem do `doctor` (S1-11).
+- Indicador do Docker no cabeçalho da interface, com o motivo quando não está pronto (S1-12).
+- Testes `docker` com Docker real, que pulam com motivo sem ele; teste de contrato comum aos executores Local e Docker (S1-13 a S1-15).
+- Exemplo `exemplos/etl_docker.py`.
+- `requirements.lock` (execução) e `requirements-dev.lock` (desenvolvimento) com hashes, gerados com `pip-tools` (D-3).
+
+### Alterado
+- O SDK do Docker (`docker`) passou a ser dependência do produto.
+- A cobertura passa a medir o código que roda em subprocesso (D-6).
+- O indicador de executores consulta o servidor a cada 30 s.
+
+### Corrigido
+- O `doctor` não detectava o Docker Desktop instalado por usuário e desistia do Docker após 5 s, cedo demais para um Docker Desktop em economia de recursos.
+- Executor Local: transporte do subprocesso fechado ao fim, contra o aviso do asyncio no Windows (D-8).
+
 ## [0.2.0] — Sprint 2: agendamento, confiabilidade e segredos (2026-11-25 a 2026-11-30, gate aprovado em 2026-11-30)
 
 Antecipada antes da Sprint 1 por decisão do PO (Docker ainda não instalado).

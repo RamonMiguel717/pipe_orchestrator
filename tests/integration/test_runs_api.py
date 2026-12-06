@@ -61,14 +61,24 @@ def test_run_unknown_pipeline_and_version(client):
     assert client.post("/runs", json={"pipeline": "p", "version": 3}).status_code == 404
 
 
-def test_run_docker_task_rejected_until_sprint_1(client):
-    ir = inline_pipeline(
-        "docker",
-        [("a", "step", "def a(): pass", {"executor": {"kind": "docker", "image": "python:3.12-slim"}})],
-    )
-    register_ir(client, ir)
-    r = client.post("/runs", json={"pipeline": "docker"})
-    assert r.status_code == 409 and r.json()["error"]["code"] == "executor_unavailable"
+def test_run_with_unconfigured_executor_rejected(live_server, client):
+    """Executor que o servidor não tem (ex.: plugin ausente) recusa o run na criação.
+
+    Desde a Sprint 1 o Docker é configurado sempre; parado, o run é aceito e falha antes de começar (S1-11).
+    """
+    executors = live_server.server.config.app.state.pipeorc.run_manager.executors
+    docker_executor = executors.pop("docker")
+    try:
+        ir = inline_pipeline(
+            "docker",
+            [("a", "step", "def a(): pass", {"executor": {"kind": "docker", "image": "python:3.12-slim"}})],
+        )
+        register_ir(client, ir)
+        r = client.post("/runs", json={"pipeline": "docker"})
+        assert r.status_code == 409 and r.json()["error"]["code"] == "executor_unavailable"
+        assert r.json()["error"]["message"] == "Executor 'docker' indisponível: não configurado"
+    finally:
+        executors["docker"] = docker_executor
 
 
 def test_run_trigger_manual_or_api(client):

@@ -60,9 +60,32 @@ MESSAGES: dict[str, str] = {
     "engine.param_missing": "o parâmetro '{param}' referencia ${{param:{name}}}, que a pipeline não define",
     "engine.server_restart": "o servidor foi reiniciado enquanto o run estava em execução",
     "engine.outputs_unreadable": "não foi possível ler outputs.json da tarefa a montante '{dep}'",
+    "engine.executor_unavailable": "o run não começou: executor {kind} indisponível. {reason}",
+    "engine.executor_missing": "o run não começou: o executor '{kind}' não está configurado neste servidor",
+    # Executor Docker (Sprint 1)
+    "docker.ready": "Docker disponível (servidor {version}, {os}).",
+    "docker.pulling": "Baixando a imagem {image}...",
+    "docker.pulled": "Imagem {image} baixada em {seconds} s.",
+    "docker.pull_failed": "não foi possível baixar a imagem {image}: {reason}",
+    "docker.starting": "Iniciando o contêiner {name} (imagem {image}).",
+    "docker.create_failed": "não foi possível criar o contêiner: {reason}",
+    "docker.lost": "a conexão com o Docker caiu durante o passo: {reason}",
+    "docker.oom": "o contêiner excedeu o limite de memória ({memory}) e foi encerrado",
+    "docker.kept": "Contêiner mantido para depuração: {name}. Para remover: pipeorc doctor --clean",
+    "docker.bad_command": "o passo '{task}' precisa de um comando: texto ou lista de textos",
+    "docker.secret_in_command": (
+        "o comando do passo '{task}' usa ${{secret:...}}. Em contêiner, segredos chegam só por variável "
+        "de ambiente: use env={{'NOME': '${{secret:NOME}}'}} e leia $NOME no comando"
+    ),
+    "docker.orphans_none": "Nenhum contêiner esquecido pelo pipeorc.",
+    "docker.orphans_found": "{count} contêiner(es) do pipeorc sem run ativo:",
+    "docker.orphans_hint": "Para remover: pipeorc doctor --clean",
+    "docker.orphans_removed": "{count} contêiner(es) removido(s).",
+    "docker.orphans_confirm": "Remover {count} contêiner(es)?",
     # Servidor
     "server.started": "Servidor em http://{host}:{port}  (API: /api/v1, docs: /api/docs)",
     "server.migrations": "Aplicando migrações do banco...",
+    "server.stale_containers": "{count} contêiner(es) de um servidor anterior foram removidos.",
     "server.recovered": "{count} run(s) em execução antes do reinício foram marcados como FAILED.",
     # Init
     "init.created": "Diretório de dados criado em {home}",
@@ -101,6 +124,10 @@ MESSAGES: dict[str, str] = {
     "cli.doctor.server_down": "Servidor não está respondendo em {url}",
     "cli.doctor.token_ok": "Token da API presente no config.toml",
     "cli.doctor.token_missing": "Token da API ausente; rode: pipeorc init",
+    "cli.doctor.clean": "Remove os contêineres do pipeorc sem run ativo.",
+    "cli.doctor.yes": "Não pede confirmação.",
+    "cli.watch.pull_progress": "baixando a imagem {image}: {percent}%",
+    "cli.watch.pull_failed": "falha ao baixar a imagem {image}: {error}",
     "cli.ui.opening": "Abrindo a interface em {url}",
     "cli.server.already": "O servidor já está respondendo em {url}",
     "cli.server.starting": "Iniciando o servidor em {url} (Ctrl+C para parar)",

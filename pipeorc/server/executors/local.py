@@ -76,8 +76,14 @@ class LocalExecutor:
             await asyncio.wait_for(pump_task, timeout=5)
         except TimeoutError:
             pump_task.cancel()
+            await asyncio.gather(pump_task, return_exceptions=True)
         finally:
             self._procs.pop(ctx.attempt_key, None)
+            # D-8: no Windows (Proactor), um transporte de subprocesso coletado depois que o loop fecha gera
+            # "unclosed transport". Fechar aqui, com o processo já encerrado, só libera os pipes.
+            transport = getattr(proc, "_transport", None)
+            if transport is not None and proc.returncode is not None:
+                transport.close()
         code = proc.returncode if proc.returncode is not None else -1
         return AttemptResult(exit_code=code, timed_out=timed_out)
 

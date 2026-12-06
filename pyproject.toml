@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pipeorc"
-version = "0.2.0"
+version = "0.3.0"
 description = "Orquestrador de pipelines local-first: tags no código ou blocos no app, execução local ou em Docker, API aberta. (pipeorc é o identificador técnico provisório.)"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -22,6 +22,7 @@ dependencies = [
   "cryptography>=42",
   "croniter>=2.0",
   "tzdata>=2024.1",
+  "docker>=7.1",  # executor Docker (Sprint 1, DoR-1)
 ]
 
 [project.optional-dependencies]
@@ -34,6 +35,8 @@ dev = [
   "types-PyYAML",
   "pytest-playwright>=0.5",
   "jsonschema>=4",
+  "pip-tools>=7.4",  # lockfiles com hashes (D-3, DoR-5)
+  "types-docker",
 ]
 
 [project.scripts]
@@ -78,6 +81,8 @@ filterwarnings = ["error::DeprecationWarning:pipeorc.*"]
 
 [tool.coverage.run]
 source = ["pipeorc"]
+# D-6: mede também o código que roda em subprocesso (runner, descoberta, CLI) — coverage >= 7.10
+patch = ["subprocess"]
 omit = ["pipeorc/server/storage/alembic/*", "pipeorc/server/static/*"]
 
 [tool.coverage.report]

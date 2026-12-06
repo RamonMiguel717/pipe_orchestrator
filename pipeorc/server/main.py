@@ -20,7 +20,7 @@ from pipeorc.server.config import Settings, load_settings
 from pipeorc.server.deps import AppState
 from pipeorc.server.engine.manager import RunManager
 from pipeorc.server.events.bus import EventBus
-from pipeorc.server.executors import LocalExecutor
+from pipeorc.server.executors import DockerExecutor, LocalExecutor
 from pipeorc.server.logging_setup import setup_logging
 from pipeorc.server.scheduler.loop import Scheduler
 from pipeorc.server.secrets import Vault
@@ -29,6 +29,15 @@ from pipeorc.server.storage.db import make_engine, make_session_factory, run_mig
 
 log = logging.getLogger("pipeorc.server")
 STATIC_DIR = Path(__file__).parent / "static"
+
+
+async def _remove_stale_containers(executor: DockerExecutor) -> None:
+    try:
+        removed = await asyncio.to_thread(executor.remove_stale_running)
+    except Exception:  # noqa: BLE001 - Docker ausente ou parado: nada a limpar
+        return
+    if removed:
+        log.warning(t("server.stale_containers", count=removed))
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -52,7 +61,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         bus = EventBus()
         bus.bind_loop(asyncio.get_running_loop())
         vault = Vault(settings.secret_key_path)
-        executors = {"local": LocalExecutor(settings.local_python)}
+        docker_executor = DockerExecutor(
+            settings.home,
+            memory=settings.docker_memory,
+            cpus=settings.docker_cpus,
+            keep_failed=settings.docker_keep_failed_containers,
+        )
+        executors = {"local": LocalExecutor(settings.local_python), "docker": docker_executor}
         manager = RunManager(settings, factory, bus, executors, vault)  # type: ignore[arg-type]
         scheduler = Scheduler(settings, factory, bus, manager)
         app.state.pipeorc = AppState(
@@ -67,10 +82,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             manager.submit(run_id)
         await manager.start()
         await scheduler.start()
+        # contêineres que ainda rodam são de um servidor anterior que morreu; sem bloquear a partida
+        cleanup = asyncio.create_task(_remove_stale_containers(docker_executor))
         log.info(t("server.started", host=settings.host, port=settings.port))
         try:
             yield
         finally:
+            cleanup.cancel()
             await scheduler.stop()
             await manager.stop()
             bus.close()

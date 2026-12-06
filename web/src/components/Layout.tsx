@@ -29,13 +29,29 @@ function ExecutorIndicator() {
   if (info.isError || !info.data) return null;
   return (
     <ul className="executors" aria-label="executores" data-testid="executors">
-      {info.data.executors.map((ex) => (
-        <li key={ex.kind} className={`executor executor-${ex.status}`} title={ex.message} data-testid={`executor-${ex.kind}`}>
-          <span className="dot" aria-hidden="true" />
-          <span className="executor-kind">{executorName(ex.kind)}</span>
-          <span className="executor-status">{executorStatusLabel(ex.status)}</span>
-        </li>
-      ))}
+      {info.data.executors.map((ex) =>
+        ex.status === "ready" ? (
+          <li key={ex.kind} className={`executor executor-${ex.status}`} title={ex.message} data-testid={`executor-${ex.kind}`}>
+            <span className="dot" aria-hidden="true" />
+            <span className="executor-kind">{executorName(ex.kind)}</span>
+            <span className="executor-status">{executorStatusLabel(ex.status)}</span>
+          </li>
+        ) : (
+          // indisponível: o motivo (mensagem do doctor) abre com um clique, sem depender de passar o mouse
+          <li key={ex.kind} className={`executor executor-${ex.status}`} data-testid={`executor-${ex.kind}`}>
+            <details className="executor-details">
+              <summary title={t("executor.reasonTitle", { name: executorName(ex.kind), status: executorStatusLabel(ex.status) })}>
+                <span className="dot" aria-hidden="true" />
+                <span className="executor-kind">{executorName(ex.kind)}</span>
+                <span className="executor-status">{executorStatusLabel(ex.status)}</span>
+              </summary>
+              <div className="executor-reason" role="note" data-testid={`executor-reason-${ex.kind}`}>
+                {ex.message}
+              </div>
+            </details>
+          </li>
+        ),
+      )}
     </ul>
   );
 }

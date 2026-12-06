@@ -14,6 +14,7 @@ import { topologicalOrder } from "../graph/transform";
 import { t, triggerLabel } from "../i18n";
 import { latestAttemptNumber, pickDefaultTask, resolveAttempt, taskDurationText } from "../utils/attempts";
 import { formatDateTime, formatDuration, formatValue, shortId } from "../utils/format";
+import { applyPullEvent, isPulling, type PullsByTask, pullText } from "../utils/pull";
 import { useNow } from "../utils/useNow";
 
 function orderTasks(tasks: TaskRunOut[], order: string[] | null): TaskRunOut[] {
@@ -97,6 +98,7 @@ export function RunDetailPage() {
 
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [selectedAttempt, setSelectedAttempt] = useState<number | null>(null);
+  const [pulls, setPulls] = useState<PullsByTask>({});
 
   // Seleção inicial só depois de conhecer a ordem topológica (ou de desistir dela), para cair no primeiro passo real.
   const orderSettled = order != null || ir.isError || !ir.isFetching;
@@ -110,6 +112,7 @@ export function RunDetailPage() {
       if (event.event === "run.state" || event.event === "task.state" || event.event === "attempt.state" || event.event === "end") {
         void queryClient.invalidateQueries({ queryKey: queryKeys.run(id) });
       }
+      if (event.event === "pull.progress") setPulls((state) => applyPullEvent(state, event.data));
     },
     [queryClient, id],
   );
@@ -167,6 +170,7 @@ export function RunDetailPage() {
               <tbody>
                 {tasks.map((task) => {
                   const selected = task.task_id === selectedTaskId;
+                  const pull = pulls[task.task_id];
                   return (
                     <tr
                       key={task.task_id}
@@ -190,6 +194,12 @@ export function RunDetailPage() {
                     >
                       <td>
                         <span className="row-title">{task.task_id}</span>
+                        {live && isPulling(pull) && (
+                          <div className="pull-progress" data-testid={`pull-${task.task_id}`} role="status">
+                            <span>{pullText(pull)}</span>
+                            <progress max={100} value={pull.percent ?? undefined} />
+                          </div>
+                        )}
                       </td>
                       <td>
                         <TypeBadge type={task.type} />
