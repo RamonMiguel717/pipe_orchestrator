@@ -8,16 +8,20 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
 from pipeorc.i18n import t
-from pipeorc.ir import PipelineIR, canonical_dict, to_yaml
+from pipeorc.ir import PipelineIR, canonical_dict, ir_hash, to_yaml
+from pipeorc.ir.inline import check_inline
 from pipeorc.sdk.discovery import DiscoveryError, discover_in_subprocess, python_files
 from pipeorc.server.api.errors import ApiError
 from pipeorc.server.api.schemas import (
+    BlockPorts,
     PipelineOut,
     PipelinePatch,
+    PortOut,
     RegisteredFile,
     RegisterFileIn,
     RegisterFileResult,
     RegisterResult,
+    ValidateResult,
     VersionDiff,
     VersionOut,
     ir_task_summaries,
@@ -67,10 +71,33 @@ def _check_schedule(ir: PipelineIR) -> None:
         ) from None
 
 
-def _register(session: Session, ir: PipelineIR) -> RegisterResult:
+def _check_definition(session: Session, ir: PipelineIR) -> tuple[Pipeline | None, list[BlockPorts]]:
+    """Validações além do modelo da IR: cron, código dos blocos (S3-07, S3-11) e origem (DoR-7)."""
     _check_schedule(ir)
+    blocks, problems = check_inline(ir)
+    if problems:
+        raise ApiError(422, "ir_invalid", t("api.ir_invalid"), problems)
     project = repo.default_project(session)
     existing = repo.get_pipeline(session, project.id, ir.pipeline.name)
+    if existing is not None and existing.source_kind != ir.pipeline.source.kind:
+        raise ApiError(
+            409,
+            "pipeline_origin_conflict",
+            t(f"api.pipeline.origin_conflict.{existing.source_kind}", name=ir.pipeline.name),
+        )
+    ports = [
+        BlockPorts(
+            task_id=b.task_id, ports=[PortOut(name=p.name, has_default=p.has_default) for p in b.ports]
+        )
+        for b, task in zip(blocks, ir.tasks, strict=True)
+        if task.code is not None and task.code.kind == "inline"
+    ]
+    return existing, ports
+
+
+def _register(session: Session, ir: PipelineIR) -> RegisterResult:
+    existing, _ = _check_definition(session, ir)
+    project = repo.default_project(session)
     previous = None
     if existing is not None:
         latest = repo.latest_version(existing)
@@ -96,6 +123,25 @@ def _register(session: Session, ir: PipelineIR) -> RegisterResult:
 @router.post("/pipelines:register", response_model=RegisterResult, status_code=201)
 def register(ir: PipelineIR, session: Session = Depends(get_session)) -> RegisterResult:
     return _register(session, ir)
+
+
+@router.post("/pipelines:validate", response_model=ValidateResult)
+def validate(ir: PipelineIR, session: Session = Depends(get_session)) -> ValidateResult:
+    """Valida uma IR sem salvar (S3-07): as mesmas regras do registro, com erros no formato único.
+
+    Responde com as portas de entrada de cada bloco de código inline e com o que mudaria em relação à
+    versão atual da pipeline de mesmo nome, se houver.
+    """
+    existing, ports = _check_definition(session, ir)
+    latest = repo.latest_version(existing) if existing is not None else None
+    previous = repo.load_ir(latest) if latest is not None else None
+    return ValidateResult(
+        message=t("api.validate.ok"),
+        blocks=ports,
+        current_version=latest.number if latest is not None else None,
+        would_change=latest is None or latest.ir_hash != ir_hash(ir),
+        diff=_diff(previous, ir),
+    )
 
 
 DISCOVERY_TIMEOUT_S = 120.0

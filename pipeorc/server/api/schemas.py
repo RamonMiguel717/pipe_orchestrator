@@ -189,6 +189,27 @@ class RegisterResult(BaseModel):
     schedule: ScheduleOut | None = Field(None, description="agendamento vindo do schedule= da definição")
 
 
+class PortOut(BaseModel):
+    name: str
+    has_default: bool
+
+
+class BlockPorts(BaseModel):
+    task_id: str
+    ports: list[PortOut] = Field(description="parâmetros da função do bloco, na ordem (portas de entrada)")
+
+
+class ValidateResult(BaseModel):
+    valid: bool = True
+    message: str
+    blocks: list[BlockPorts] = Field(default_factory=list, description="só os blocos com código inline")
+    current_version: int | None = Field(
+        None, description="versão atual da pipeline com esse nome, se existir"
+    )
+    would_change: bool = Field(True, description="salvar criaria uma versão nova")
+    diff: VersionDiff | None = None
+
+
 class RegisterFileIn(BaseModel):
     path: str = Field(min_length=1, max_length=4096, description="caminho completo de um .py ou de uma pasta")
 

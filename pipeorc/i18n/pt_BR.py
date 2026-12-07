@@ -31,6 +31,24 @@ MESSAGES: dict[str, str] = {
     "api.prune.no_rule": (
         "Informe days ou keep (ou configure [retention] no config.toml) para saber o que remover."
     ),
+    # Código dos blocos do construtor (Sprint 3, S3-07 e S3-11)
+    "ir.inline.too_big": "bloco '{task}': o código tem {kb} KB; o limite é {limit} KB por bloco",
+    "ir.inline.syntax": "bloco '{task}', linha {line}: erro de sintaxe ({msg})",
+    "ir.inline.no_function": "bloco '{task}': o código precisa definir a função {name}(...) no nível de cima",
+    "ir.inline.varargs": "bloco '{task}': *args e **kwargs não são aceitos; declare cada entrada pelo nome",
+    "ir.inline.port_unbound": (
+        "bloco '{task}': a entrada '{param}' não tem ligação, valor nas propriedades nem valor padrão"
+    ),
+    "ir.inline.unknown_port": "bloco '{task}': '{param}' não é parâmetro da função do bloco",
+    "ir.inline.too_many": "a pipeline tem {count} blocos; o limite é {limit}",
+    "api.pipeline.origin_conflict.tags": (
+        "Já existe uma pipeline '{name}' vinda de código (tags). "
+        "Escolha outro nome ou exclua a pipeline antes."
+    ),
+    "api.pipeline.origin_conflict.builder": (
+        "Já existe uma pipeline '{name}' criada no construtor. Escolha outro nome ou exclua a pipeline antes."
+    ),
+    "api.validate.ok": "Pipeline válida.",
     "api.pipeline.delete_busy": (
         "A pipeline '{name}' tem {count} run(s) na fila ou em execução. "
         "Cancele ou espere terminar antes de excluir."

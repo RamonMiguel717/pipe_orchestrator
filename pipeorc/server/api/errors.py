@@ -42,7 +42,7 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     async def _request_validation(request: Request, exc: RequestValidationError) -> JSONResponse:
         details = details_from_errors(list(exc.errors()), skip=("body",))
-        if request.url.path.endswith(":register"):
+        if request.url.path.endswith((":register", ":validate")):
             return error_response(422, "ir_invalid", t("api.ir_invalid"), details)
         return error_response(422, "validation_error", t("api.validation"), details)
 
