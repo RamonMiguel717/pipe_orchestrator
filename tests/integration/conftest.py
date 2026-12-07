@@ -17,7 +17,7 @@ import uvicorn
 from pipeorc.sdk.discovery import discover
 from pipeorc.server.bootstrap import initialize
 from pipeorc.server.config import Settings, load_settings
-from pipeorc.server.main import create_app
+from pipeorc.server.main import GRACEFUL_SHUTDOWN_S, create_app
 from tests.helpers.builder import PipelineBuilder
 
 TERMINAL = {"SUCCESS", "FAILED", "CANCELLED"}
@@ -59,10 +59,17 @@ TEST_DEFAULTS: dict[str, Any] = {"retry_backoff_base_s": 0.2, "retry_backoff_max
 
 
 def start_server(home: pathlib.Path, token: str, **overrides: Any) -> tuple[ServerHandle, threading.Thread]:
-    port = free_port()
+    port = overrides.pop("port", None) or free_port()  # porta fixa: religar "o mesmo" servidor (D-11)
     settings = load_settings(home, port=port, **{**TEST_DEFAULTS, **overrides})
     app = create_app(settings)
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
+    config = uvicorn.Config(
+        app,
+        host="127.0.0.1",
+        port=port,
+        log_level="warning",
+        access_log=False,
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,  # como o servidor real: fecha os fluxos SSE abertos
+    )
     server = uvicorn.Server(config)
     # como em pipeorc.server.main.serve: é por aqui que /system:stop e /system:restart encerram o servidor
     app.state.request_shutdown = lambda: setattr(server, "should_exit", True)

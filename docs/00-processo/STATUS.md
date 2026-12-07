@@ -13,7 +13,7 @@ Atualizado em: **2026-12-07**
 | 4–6. Sprint 0 — esqueleto andante | [critérios + evidências](../03-criterios-aceite/sprint-0.md), [nota de implementação](../04-desenvolvimento/sprint-0.md), [relatório de testes](../05-testes/sprint-0.md), [retrospectiva](../06-refinamento/sprint-0.md), [CHANGELOG](../../CHANGELOG.md) | `Aprovado` | **Gate da Sprint 0 aprovado em 2026-11-25**; código commitado no branch `sprint-0` (DoD F7) |
 | 4–6. Sprint 2 — agendamento, confiabilidade e segredos | [critérios + evidências](../03-criterios-aceite/sprint-2.md), [nota de implementação](../04-desenvolvimento/sprint-2.md), [relatório de testes](../05-testes/sprint-2.md), [retrospectiva](../06-refinamento/sprint-2.md), [CHANGELOG](../../CHANGELOG.md) | `Aprovado` | Gate da Sprint 2 aprovado em 2026-11-30; código commitado no branch `sprint-2` (DoD F7); antecipada pelo PO em 2026-11-25 |
 | 4–6. Sprint 1 — executor Docker | [critérios + evidências](../03-criterios-aceite/sprint-1.md), [nota de implementação](../04-desenvolvimento/sprint-1.md), [relatório de testes](../05-testes/sprint-1.md), [retrospectiva](../06-refinamento/sprint-1.md), [CHANGELOG](../../CHANGELOG.md) | `Aprovado` | Gate da Sprint 1 aprovado em 2026-12-06; código commitado no branch `sprint-1` e enviado ao GitHub a pedido do PO (DoD F7); escolhida pelo PO antes da Sprint 3; herdou S0-31, S2-12, D-3, D-6 e D-8 |
-| 4–6. Sprint 3 — construtor de blocos | [critérios e DoR](../03-criterios-aceite/sprint-3.md) | DoR `Em validação` | Iniciada pelo PO em 2026-12-07 ("plano completo, na ordem"). DoR-1 a DoR-11 e os modelos de código por tipo aguardam o PO; nenhum critério começa antes disso (DoR §3) |
+| 4–6. Sprint 3 — construtor de blocos | [critérios e DoR](../03-criterios-aceite/sprint-3.md) | `Em andamento` | Iniciada pelo PO em 2026-12-07 ("plano completo, na ordem"); DoR aprovado no mesmo dia (DoR-1 a DoR-11 e modelos de código); branch `sprint-3` a partir de `fora-de-sprint-2026-12-07` |
 | 4–6. Sprints 4 e 5 | — | Não iniciadas | — |
 | 7. Entrega final | — | Não iniciada | — |
 
@@ -60,9 +60,9 @@ Atualizado em: **2026-12-07**
 
 ## Próxima ação
 
-**Product Owner:** aprovar (ou ajustar) as decisões DoR-1 a DoR-11 e os modelos de código por tipo, nos [critérios da Sprint 3](../03-criterios-aceite/sprint-3.md).
+**Agente:** Sprint 3 no branch `sprint-3`: primeiro a P-1 e os débitos herdados (D-9, D-11, D-16, D-17, D-22, com tempo limite curto na checagem do Docker), depois os critérios do construtor.
 
-**Agente:** com o DoR aprovado, Sprint 3 no branch `sprint-3`, a partir do trabalho fora de sprint: primeiro a P-1 e os débitos herdados (D-9, D-11, D-16, D-17, D-22), depois os critérios do construtor.
+**Product Owner:** definir o ambiente de produção (A-4) até o DoR da Sprint 5.
 
 ## Pendências abertas
 
@@ -77,6 +77,7 @@ Atualizado em: **2026-12-07**
 |---|---|
 | 2026-12-06 | Sprint 1 commitada no branch `sprint-1` e enviada ao GitHub (`origin`); A2 resolvida: o remoto existe. O branch leva junto os commits das Sprints 0 e 2 |
 | 2026-12-06 | Emenda 1 do ADR-0009 aceita; P-1 aceita (vai para a Sprint 3); P-2 aceita (D-8 fechado) |
+| 2026-12-07 | DoR da Sprint 3 aprovado (DoR-1 a DoR-11, modelos de código por tipo); Sprint 3 em andamento |
 | 2026-12-07 | Objetivo do PO: V1 em produção. Escopo: plano completo, na ordem (Sprints 3, 4 e 5, depois a Entrega final). Ambiente de produção ainda em aberto (A-4). D-22 decidido: opção A (o `doctor` orienta), na Sprint 3 |
 | 2026-12-07 | Excluir pipeline (botão e `pipeorc delete`) e mensagem clara para pasta movida, a pedido do PO depois do Guia do usuário: corrigidos o 500 do `DELETE /pipelines` com runs e o "erro interno do engine" quando o arquivo da pipeline muda de lugar. Fora de sprint; ainda sem commit |
 | 2026-12-07 | Página Operação na interface, a pedido do PO: as operações do `pipeorc-menu.cmd` (registrar, rodar, runs, diagnóstico, reiniciar, atualizar, parar) pelo navegador. Fora de sprint, como o menu; ainda sem commit |
@@ -133,4 +134,4 @@ Atualizado em: **2026-12-07**
 | 2026-12-06 | Código da Sprint 1 commitado no branch `sprint-1` e enviado ao GitHub (DoD F7) |
 | 2026-12-07 | Página Operação na interface (operações do `pipeorc-menu.cmd` pelo navegador), a pedido do PO |
 | 2026-12-07 | Guia do usuário; exclusão de pipeline e mensagem para pasta movida, a pedido do PO |
-| 2026-12-07 | Escopo do V1 e D-22 decididos; Sprint 3 iniciada com o DoR em validação |
+| 2026-12-07 | Escopo do V1 e D-22 decididos; DoR da Sprint 3 aprovado; Sprint 3 em andamento |

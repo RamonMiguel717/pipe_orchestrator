@@ -39,6 +39,8 @@ def test_run_fails_before_start_when_docker_is_down(docker_parado, client, tmp_p
     assert run["started_at"] is None
     tasks = client.get(f"/runs/{run['id']}/tasks").json()
     assert {t["state"] for t in tasks} == {"SKIPPED"}
+    # P-1: o motivo completo aparece uma vez, no run; cada passo diz só que o run não começou
+    assert {t["error"] for t in tasks} == {"o run não começou (motivo no run)"}
     assert all(t["attempts"] == [] for t in tasks), "nenhum passo pode ter começado"
     assert not marker.exists(), "o passo Local do mesmo run não pode rodar"
 

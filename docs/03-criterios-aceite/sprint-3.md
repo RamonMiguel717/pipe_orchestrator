@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Status | Critérios `Aprovado` (Gate 3 em 2026-11-23); **DoR `Em validação`** desde 2026-12-07 |
+| Status | Critérios `Aprovado` (Gate 3 em 2026-11-23); **DoR `Aprovado`** pelo PO em 2026-12-07 |
 | Versão | 1.1 |
 | Data | 2026-12-07 |
 | Tamanho | G |
@@ -15,8 +15,8 @@ Criar uma pipeline inteira dentro do app: blocos tipados, código em cada bloco,
 ## Pré-condições (DoR da sprint)
 
 - Sprints 0 e 2 aprovadas (IR, API de registro, execução e histórico estáveis). ✔ (gates em 2026-11-25 e 2026-11-30; a Sprint 1 também, em 2026-12-06)
-- Modelos de código por tipo de ação escritos (texto inicial de cada bloco). ✔ Proposta em [Modelos de código por tipo](#modelos-de-código-por-tipo-proposta), aguardando o PO.
-- Decisões de DoR aprovadas pelo PO: proposta em [Decisões de DoR](#decisões-de-dor-proposta-aguardando-o-po).
+- Modelos de código por tipo de ação escritos (texto inicial de cada bloco). ✔ [Modelos de código por tipo](#modelos-de-código-por-tipo), aprovados pelo PO em 2026-12-07.
+- Decisões de DoR aprovadas pelo PO: ✔ [DoR-1 a DoR-11](#decisões-de-dor-aprovadas-pelo-po-2026-12-07), em 2026-12-07.
 
 ## Itens herdados da Sprint 1 (gate de 2026-12-06)
 
@@ -51,11 +51,11 @@ Feito a pedido do PO entre a Sprint 1 e a Sprint 3 (CHANGELOG, "[Não lançado]"
 | S3-13 | B04 | Teste de ponta a ponta: criar pipeline com 3 blocos (extract → test → load em Docker), ligar, salvar, executar, ver sucesso e logs | `tests/e2e/test_builder_flow.py` | Pendente |
 | S3-14 | B08 | Acessibilidade básica do construtor: operações principais por teclado; contraste dos tipos de ação verificado | Inspeção com lista de verificação | Pendente |
 
-## Decisões de DoR (proposta, aguardando o PO)
+## Decisões de DoR aprovadas pelo PO (2026-12-07)
 
-Cada uma fecha uma pergunta que, sem resposta, apareceria no meio da sprint (DoR §3). A recomendação vem primeiro; a alternativa está na última coluna.
+Cada uma fecha uma pergunta que, sem resposta, apareceria no meio da sprint (DoR §3). O PO aprovou todas como propostas; a última coluna registra a alternativa descartada.
 
-| # | Decisão proposta | Por quê | Alternativa |
+| # | Decisão | Por quê | Alternativa descartada |
 |---|---|---|---|
 | DoR-1 | **Monaco empacotado com a interface**, sem CDN, carregado só na rota do construtor. Funciona sem internet. A interface cresce alguns MB (medido e registrado na nota de implementação) | Local-first: o `@monaco-editor/react` busca o editor num CDN por padrão; aqui ele vem do pacote `monaco-editor` local. O ADR-0007 já prevê carga sob demanda | CodeMirror 6 (bem menor), mas muda o ADR-0007 |
 | DoR-2 | **O nome do bloco é o id da tarefa** (letras, números e `_`, começando por letra ou `_`) e é também o nome da função no código. Renomear atualiza a linha `def` e as ligações. O "`name`" do S3-05 é esse nome | Igual às tags (nome da função = id); nada muda na IR | Rótulo livre separado do id: exige campo novo na IR (contrato) |
@@ -69,7 +69,7 @@ Cada uma fecha uma pergunta que, sem resposta, apareceria no meio da sprint (DoR
 | DoR-10 | **D-17:** a CLI mostra horários no fuso da máquina, com o deslocamento (ex.: `07/12 15:04 (-03:00)`), em `pipeorc runs`, `schedules list` e `run --watch` | Igual à interface | Manter UTC com o rótulo |
 | DoR-11 | **Fixtures de equivalência (S3-12):** `tests/equivalence/fixtures/linear.py`, `fan_out_in.py` e `portao_wait_for.py`, cada uma com a mesma pipeline montada pelo construtor de teste (`tests/helpers/builder.py`) | Cumpre R4 (dados de teste identificados) | — |
 
-## Modelos de código por tipo (proposta)
+## Modelos de código por tipo
 
 Texto inicial de cada bloco ao sair da paleta. `nome` é o nome do bloco (DoR-2).
 

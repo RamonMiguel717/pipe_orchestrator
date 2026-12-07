@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { PipelineIR } from "../src/api/types";
-import { layoutGraph } from "../src/graph/layout";
+import {
+  countCrossings,
+  GRAPH_MAX_HEIGHT,
+  GRAPH_MIN_HEIGHT,
+  graphHeight,
+  layoutGraph,
+  runDagre,
+} from "../src/graph/layout";
 import { TASK_TYPES, TASK_TYPE_STYLES } from "../src/graph/taskTypes";
 import { irToGraph, topologicalOrder } from "../src/graph/transform";
 
@@ -172,5 +179,71 @@ describe("task type colors", () => {
     expect(TASK_TYPES.sort()).toEqual(["branch", "container", "extract", "load", "notify", "step", "test", "transform", "wait"].sort());
     const accents = TASK_TYPES.map((type) => TASK_TYPE_STYLES[type].accent);
     expect(new Set(accents).size).toBe(accents.length);
+  });
+});
+
+describe("layout de grafos largos (D-9) e altura do quadro (D-16)", () => {
+  function randomIr(seed: number, size: number): PipelineIR {
+    let state = seed;
+    const rand = () => {
+      state = (state * 1103515245 + 12345) % 2147483648;
+      return state / 2147483648;
+    };
+    const tasks: PipelineIR["tasks"] = [];
+    for (let i = 0; i < size; i++) {
+      const after: string[] = [];
+      for (let j = 0; j < i; j++) if (rand() < 0.18) after.push(`t${j}`);
+      tasks.push({ id: `t${i}`, type: "step", inputs: {}, after, retries: 0, timeout_s: null, params: {}, executor: { kind: "local" } });
+    }
+    return { ...etl, tasks };
+  }
+
+  it("counts a crossing only between edges that do not share a card", () => {
+    const graph = irToGraph({
+      ...etl,
+      tasks: ["a", "b", "c", "d"].map((id) => ({
+        id,
+        type: "step" as const,
+        inputs: {},
+        after: id === "c" ? ["b"] : id === "d" ? ["a"] : [],
+        retries: 0,
+        timeout_s: null,
+        params: {},
+        executor: { kind: "local" as const },
+      })),
+    });
+    const place = (id: string, x: number, y: number) => {
+      const n = graph.nodes.find((node) => node.id === id)!;
+      n.position = { x, y };
+    };
+    // a(topo) → d(baixo) e b(baixo) → c(topo): um X
+    place("a", 0, 0);
+    place("b", 0, 200);
+    place("c", 400, 0);
+    place("d", 400, 200);
+    expect(countCrossings(graph)).toBe(1);
+    place("c", 400, 200);
+    place("d", 400, 0);
+    expect(countCrossings(graph)).toBe(0);
+  });
+
+  it("never draws more crossings than the default arrangement, and sometimes fewer", () => {
+    let improved = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const graph = irToGraph(randomIr(seed, 14));
+      const chosen = countCrossings(layoutGraph(graph));
+      const plain = countCrossings({ nodes: runDagre(graph, graph.nodes, "network-simplex"), edges: graph.edges });
+      expect(chosen, `semente ${seed}`).toBeLessThanOrEqual(plain);
+      if (chosen < plain) improved += 1;
+    }
+    expect(improved).toBeGreaterThan(0);
+  });
+
+  it("sizes the canvas to the drawing, within limits", () => {
+    expect(graphHeight(layoutGraph(irToGraph(etl)))).toBeLessThan(520);
+    expect(graphHeight(layoutGraph(irToGraph(etl)))).toBeGreaterThanOrEqual(GRAPH_MIN_HEIGHT);
+    const tall = layoutGraph(irToGraph(randomIr(7, 40)));
+    expect(graphHeight(tall)).toBeLessThanOrEqual(GRAPH_MAX_HEIGHT);
+    expect(graphHeight({ nodes: [], edges: [] })).toBe(GRAPH_MIN_HEIGHT);
   });
 });

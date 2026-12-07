@@ -10,8 +10,10 @@ from __future__ import annotations
 import os
 import sys
 import threading
+from pathlib import Path
 
 from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 
 import pipeorc
 from pipeorc import maintenance
@@ -30,11 +32,13 @@ from pipeorc.server.api.schemas import (
     DoctorOut,
     DoctorRow,
     MaintenanceOut,
+    PipelineOut,
     SystemActionOut,
     SystemOut,
     UpdateInfo,
 )
-from pipeorc.server.deps import AppState, get_state
+from pipeorc.server.deps import AppState, get_session, get_state
+from pipeorc.server.storage import repo
 
 router = APIRouter(tags=["sistema"])
 
@@ -96,10 +100,21 @@ def last_maintenance(state: AppState = Depends(get_state)) -> MaintenanceOut | N
 
 
 # ------------------------------------------------------------------ diagnóstico (o `pipeorc doctor`)
+def project_dirs(session: Session) -> list[Path]:
+    """Pastas dos arquivos das pipelines registradas (o executor Docker as monta no contêiner)."""
+    project = repo.default_project(session)
+    dirs: list[Path] = []
+    for pipe in repo.list_pipelines(session, project.id):
+        source = PipelineOut.from_model(pipe).source_path
+        if source:
+            dirs.append(Path(source).parent)
+    return dirs
+
+
 @router.get("/system/doctor", response_model=DoctorOut)
-def doctor(state: AppState = Depends(get_state)) -> DoctorOut:
+def doctor(state: AppState = Depends(get_state), session: Session = Depends(get_session)) -> DoctorOut:
     s = state.settings
-    checks = run_checks(s.home, s.host, s.port)
+    checks = run_checks(s.home, s.host, s.port, project_dirs(session))
     orphans = None
     if docker_ready(checks):
         try:

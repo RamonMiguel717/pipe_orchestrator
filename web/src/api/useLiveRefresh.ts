@@ -40,5 +40,7 @@ export function useLiveRefresh(
     [wanted, delayMs],
   );
 
-  return useSse(path, onEvent);
+  // D-11: se o servidor reiniciar, o fluxo volta sozinho; o que mudou no intervalo é relido de uma vez
+  const onReconnect = useCallback(() => callback.current(new Set(wanted.split("|"))), [wanted]);
+  return useSse(path, onEvent, { reconnect: true, onReconnect });
 }

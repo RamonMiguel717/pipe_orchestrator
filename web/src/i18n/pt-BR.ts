@@ -383,6 +383,7 @@ export const ptBR = {
   "ops.doctor.name.server": "Servidor",
   "ops.doctor.name.token": "Token",
   "ops.doctor.name.containers": "Contêineres",
+  "ops.doctor.name.docker_sharing": "Pastas no Docker",
   "ops.doctor.status.ok": "ok",
   "ops.doctor.status.warn": "atenção",
   "ops.doctor.status.error": "erro",

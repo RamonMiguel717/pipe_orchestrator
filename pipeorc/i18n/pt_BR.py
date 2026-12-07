@@ -113,9 +113,23 @@ MESSAGES: dict[str, str] = {
         "o arquivo da pipeline não foi encontrado: {path}. "
         "Se ele mudou de lugar, registre de novo: pipeorc register <caminho novo>"
     ),
+    "engine.not_started": "o run não começou (motivo no run)",
     "engine.code_missing_start": "o run não começou: {reason}",
     "engine.executor_missing": "o run não começou: o executor '{kind}' não está configurado neste servidor",
     # Executor Docker (Sprint 1)
+    "docker.no_response": (
+        "O Docker não respondeu: o Docker Desktop pode estar iniciando ou travado. "
+        "Espere um pouco; se continuar, reinicie o Docker Desktop."
+    ),
+    "docker.sharing_ok": (
+        "Docker Desktop sem WSL2: as pastas usadas pelo pipeorc estão compartilhadas com o Docker."
+    ),
+    "docker.sharing_missing": (
+        "Docker Desktop sem WSL2: estas pastas não estão compartilhadas com o Docker: {paths}. "
+        "Sem isso, o Docker Desktop pergunta a cada run, e responder 'No' faz o passo falhar. "
+        "No Docker Desktop, abra Settings > Resources > File sharing, adicione as pastas "
+        "(ou uma pasta acima delas, como C:\\Users\\<você>) e clique em Apply & restart."
+    ),
     "docker.ready": "Docker disponível (servidor {version}, {os}).",
     "docker.pulling": "Baixando a imagem {image}...",
     "docker.pulled": "Imagem {image} baixada em {seconds} s.",
@@ -244,8 +258,8 @@ MESSAGES: dict[str, str] = {
     "cli.schedules.overlap": "Se o run anterior ainda roda: skip (padrão) ou queue.",
     "cli.schedules.disabled": "Cria o agendamento desabilitado.",
     "cli.schedules.created": "Agendamento {id} criado para {pipeline}: {cron}",
-    "cli.schedules.upcoming": "próximos disparos (UTC): {fires}",
-    "cli.schedules.enabled": "Agendamento {id} habilitado; próximo disparo (UTC): {next}",
+    "cli.schedules.upcoming": "próximos disparos: {fires}",
+    "cli.schedules.enabled": "Agendamento {id} habilitado; próximo disparo: {next}",
     "cli.schedules.disabled_done": "Agendamento {id} desabilitado.",
     "cli.delete.yes": "Não pede confirmação.",
     "cli.delete.confirm": (
@@ -279,7 +293,7 @@ MESSAGES: dict[str, str] = {
         "Esse era o token em uso por esta CLI. Para recuperar o acesso: pipeorc token reset"
     ),
     "cli.token.reset": "Novo token da CLI gravado em {config}:\n  {token}",
-    "cli.register.schedule_on": "  agendamento ativo ({cron}); próximo disparo (UTC): {next}",
+    "cli.register.schedule_on": "  agendamento ativo ({cron}); próximo disparo: {next}",
     "cli.register.schedule_off": (
         "  agendamento ({cron}) desabilitado; habilite com: pipeorc schedules enable <id>"
     ),

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 import webbrowser
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -92,6 +93,21 @@ def _style(state: str) -> str:
     return f"[{STATE_STYLE.get(state, 'white')}]{state}[/]"
 
 
+def _local(value: str | None) -> str:
+    """Horário da API (ISO em UTC) no fuso desta máquina, com o deslocamento: 07/12/2026 15:04:05 (-03:00)."""
+    if not value:
+        return "-"
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return value
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    local = dt.astimezone()
+    offset = local.strftime("%z")
+    return f"{local:%d/%m/%Y %H:%M:%S} ({offset[:3]}:{offset[3:]})"
+
+
 def _print_json(data: Any) -> None:
     console.print_json(json.dumps(data, ensure_ascii=False, default=str))
 
@@ -141,6 +157,15 @@ def init(home: HomeOpt = None) -> None:
         console.print(f"[yellow]{t('init.sync_warning', home=s.home)}[/yellow]")
 
 
+def _project_dirs(s: Settings) -> list[Path]:
+    """Pastas das pipelines registradas, pela API; sem token ou com erro, nenhuma (o diagnóstico segue)."""
+    try:
+        with ApiClient(s.base_url, s.token) as api:
+            return [Path(p["source_path"]).parent for p in api.list_pipelines() if p.get("source_path")]
+    except (ApiClientError, ServerUnavailable, OSError):
+        return []
+
+
 @app.command()
 def doctor(
     home: HomeOpt = None,
@@ -153,8 +178,8 @@ def doctor(
     from pipeorc.doctor import docker_ready, orphan_containers, remove_containers, report_rows, run_checks
 
     s = _settings(home)
-    checks = run_checks(s.home, s.host, s.port)
     alive = local_ops.server_alive(s)
+    checks = run_checks(s.home, s.host, s.port, _project_dirs(s) if alive else [])
     with_docker = docker_ready(checks)
     orphans = orphan_containers(s.home, bool(alive)) if with_docker else []
     if clean and orphans:
@@ -308,7 +333,11 @@ def register(
                             sch = res.get("schedule")
                             if sch and sch.get("enabled") and sch.get("next_fire_at"):
                                 console.print(
-                                    t("cli.register.schedule_on", cron=sch["cron"], next=sch["next_fire_at"])
+                                    t(
+                                        "cli.register.schedule_on",
+                                        cron=sch["cron"],
+                                        next=_local(sch["next_fire_at"]),
+                                    )
                                 )
                             elif sch and not sch.get("enabled"):
                                 console.print(t("cli.register.schedule_off", cron=sch["cron"]))
@@ -363,7 +392,7 @@ def pipelines(
             str(p["latest_version"]),
             p["source_kind"],
             p.get("schedule") or "-",
-            p.get("next_fire_at") or "-",
+            _local(p.get("next_fire_at")),
             str(p.get("max_parallel_runs", 1)),
             p["description"],
         )
@@ -552,8 +581,8 @@ def runs(
             r["pipeline_name"],
             _style(r["state"]),
             r["trigger"],
-            r["created_at"] or "-",
-            r["finished_at"] or "-",
+            _local(r["created_at"]),
+            _local(r["finished_at"]),
         )
     console.print(table)
     if page.get("next_cursor"):
@@ -695,7 +724,7 @@ def schedules_list(
             t(f"cli.schedules.source.{s['source']}"),
             s["missed_policy"],
             s["overlap_policy"],
-            s["next_fire_at"] or "-",
+            _local(s["next_fire_at"]),
         )
     console.print(table)
 
@@ -734,7 +763,7 @@ def schedules_add(
         return
     console.print(t("cli.schedules.created", id=sch["id"], pipeline=sch["pipeline_name"], cron=sch["cron"]))
     if sch["upcoming"]:
-        console.print(t("cli.schedules.upcoming", fires=", ".join(sch["upcoming"])))
+        console.print(t("cli.schedules.upcoming", fires=", ".join(_local(f) for f in sch["upcoming"])))
 
 
 def _set_enabled(
@@ -746,7 +775,7 @@ def _set_enabled(
     except (ApiClientError, ServerUnavailable) as e:
         _handle(e)
     key = "cli.schedules.enabled" if enabled else "cli.schedules.disabled_done"
-    console.print(t(key, id=sch["id"], next=sch["next_fire_at"] or "-"))
+    console.print(t(key, id=sch["id"], next=_local(sch["next_fire_at"])))
 
 
 @schedules_app.command("enable")
@@ -823,7 +852,7 @@ def secrets_list(
     for col in ("nome", "criado em", "atualizado em"):
         table.add_column(col)
     for s in items:
-        table.add_row(s["name"], s["created_at"] or "-", s["updated_at"] or "-")
+        table.add_row(s["name"], _local(s["created_at"]), _local(s["updated_at"]))
     console.print(table)
 
 
@@ -883,9 +912,9 @@ def token_list(
         table.add_row(
             tok["id"],
             tok["label"] or "-",
-            tok["created_at"] or "-",
-            tok["last_used_at"] or "-",
-            tok["revoked_at"] or "-",
+            _local(tok["created_at"]),
+            _local(tok["last_used_at"]),
+            _local(tok["revoked_at"]),
             t("cli.token.current") if tok["current"] else "",
         )
     console.print(table)

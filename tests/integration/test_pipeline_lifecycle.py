@@ -91,6 +91,7 @@ def test_run_of_a_moved_pipeline_fails_before_starting_with_a_clear_message(clie
     assert run["error"].startswith("o run não começou: o arquivo da pipeline não foi encontrado")
     assert str(source) in run["error"] and "pipeorc register" in run["error"]
     assert {t["state"] for t in run["tasks"]} == {"SKIPPED"}
+    assert {t["error"] for t in run["tasks"]} == {"o run não começou (motivo no run)"}
     assert "erro interno" not in run["error"]
 
     # registrar no caminho novo resolve

@@ -164,11 +164,12 @@ class DockerExecutor:
                 t("docker.ready", version=v.get("Version"), os=v.get("Os")),
                 {"server_version": v.get("Version"), "memory": self.memory, "cpus": self.cpus},
             )
-        except Exception:  # noqa: BLE001 - qualquer falha vira diagnóstico do doctor
+        except Exception as e:  # noqa: BLE001 - qualquer falha vira diagnóstico do doctor
             self._drop_client()
             from pipeorc.doctor import docker_status
 
-            d = docker_status()
+            # o ping acabou de falhar: só classifica, sem esperar o tempo limite de novo
+            d = docker_status(ping=False, sdk_error=str(e))
             return ExecutorHealth("docker", d.status, d.message, d.data)
 
     async def health(self) -> ExecutorHealth:

@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import type { PipelineIR } from "../api/types";
 import { t } from "../i18n";
 import { GraphLegend } from "./GraphLegend";
-import { layoutGraph } from "./layout";
+import { graphHeight, layoutGraph } from "./layout";
 import { TaskNode } from "./TaskNode";
 import { irToGraph } from "./transform";
 
@@ -12,12 +12,13 @@ const nodeTypes = { task: TaskNode };
 
 interface Props {
   ir: PipelineIR;
+  /** Altura fixa; sem ela, o quadro acompanha o desenho (D-16). */
   height?: number;
 }
 
 /** Grafo somente leitura da IR (React Flow + dagre, esquerda → direita). */
-export default function PipelineGraph({ ir, height = 520 }: Props) {
-  const { nodes, edges } = useMemo(() => {
+export default function PipelineGraph({ ir, height }: Props) {
+  const { nodes, edges, fitHeight } = useMemo(() => {
     const graph = layoutGraph(irToGraph(ir));
     const flowNodes: Node[] = graph.nodes.map((node) => ({ ...node }));
     const flowEdges: Edge[] = graph.edges.map((edge) => ({
@@ -30,12 +31,12 @@ export default function PipelineGraph({ ir, height = 520 }: Props) {
       labelBgPadding: [6, 3] as [number, number],
       labelBgBorderRadius: 4,
     }));
-    return { nodes: flowNodes, edges: flowEdges };
+    return { nodes: flowNodes, edges: flowEdges, fitHeight: graphHeight(graph) };
   }, [ir]);
 
   return (
     <div className="graph" data-testid="pipeline-graph">
-      <div className="graph-canvas" style={{ height }}>
+      <div className="graph-canvas" style={{ height: height ?? fitHeight }} data-testid="graph-canvas">
         <ReactFlow
           nodes={nodes}
           edges={edges}

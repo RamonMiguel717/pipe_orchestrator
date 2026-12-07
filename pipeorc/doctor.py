@@ -15,6 +15,9 @@ from pathlib import Path
 from typing import Any
 
 PING_TIMEOUT_S = 20
+# diagnóstico (doctor, /info sem executor Docker): espera menos que o executor, que precisa acordar o
+# Docker Desktop em economia de recursos antes de um run
+DIAG_PING_TIMEOUT_S = 10
 # rótulos dos contêineres do produto (S1-09); a instalação é identificada pela pasta de dados
 LABEL_MANAGED = "pipeorc.managed"
 LABEL_HOME = "pipeorc.home"
@@ -39,7 +42,12 @@ class DockerStatus:
     data: dict[str, Any] = field(default_factory=dict)
 
 
-def docker_status() -> DockerStatus:
+def docker_status(*, ping: bool = True, sdk_error: str | None = None) -> DockerStatus:
+    """Estado do Docker para o diagnóstico.
+
+    `ping=False` só classifica (instalado, em execução), sem falar com o motor: usado por quem já tentou
+    e falhou, que passa o erro em `sdk_error` (evita esperar o tempo limite duas vezes).
+    """
     info: dict[str, Any] = {"os": platform.system(), "cli_on_path": shutil.which("docker")}
     if platform.system() == "Windows":
         info["engine_pipe"] = os.path.exists(r"\\.\pipe\docker_engine")
@@ -61,20 +69,22 @@ def docker_status() -> DockerStatus:
         info["engine_socket"] = os.path.exists("/var/run/docker.sock")
         engine_reachable = bool(info["engine_socket"])
 
+    if sdk_error is not None:
+        info["sdk_error"] = sdk_error[:200]
     try:
         import docker
 
-        try:
-            # o Docker Desktop em economia de recursos leva alguns segundos para acordar
-            client = docker.from_env(timeout=PING_TIMEOUT_S)
-            client.ping()
-            v = client.version()
-            info["server_version"] = v.get("Version")
-            return DockerStatus(
-                "ready", f"Docker disponível (servidor {v.get('Version')}, {v.get('Os')}).", info
-            )
-        except Exception as e:  # noqa: BLE001 - qualquer falha do SDK vira diagnóstico
-            info["sdk_error"] = str(e)[:200]
+        if ping:
+            try:
+                client = docker.from_env(timeout=DIAG_PING_TIMEOUT_S)
+                client.ping()
+                v = client.version()
+                info["server_version"] = v.get("Version")
+                return DockerStatus(
+                    "ready", f"Docker disponível (servidor {v.get('Version')}, {v.get('Os')}).", info
+                )
+            except Exception as e:  # noqa: BLE001 - qualquer falha do SDK vira diagnóstico
+                info["sdk_error"] = str(e)[:200]
     except ImportError:
         info["sdk"] = "ausente"
         if engine_reachable and info.get("cli_on_path"):
@@ -85,6 +95,11 @@ def docker_status() -> DockerStatus:
                 info,
             )
 
+    if "timed out" in str(info.get("sdk_error", "")).lower():
+        # o motor aceitou a conexão e não respondeu: Docker Desktop iniciando, acordando ou travado
+        from pipeorc.i18n import t
+
+        return DockerStatus("not_running", t("docker.no_response"), info)
     if platform.system() == "Windows":
         if not info.get("cli_on_path") and not info.get("desktop_installed"):
             extra = (
@@ -187,7 +202,68 @@ def port_in_use(host: str, port: int) -> bool:
         return s.connect_ex((host, port)) == 0
 
 
-def run_checks(home: Path, host: str, port: int) -> list[Check]:
+def _docker_desktop_settings(settings_dir: Path | None = None) -> dict[str, Any]:
+    """Só as chaves que importam (motor WSL2 e pastas compartilhadas), em minúsculas.
+
+    O Docker Desktop grava em `settings-store.json` (versões novas) ou `settings.json` só o que difere do
+    padrão; nenhum outro valor do arquivo é lido.
+    """
+    import json
+
+    base = settings_dir or Path(os.environ.get("APPDATA", "")) / "Docker"
+    for name in ("settings-store.json", "settings.json"):
+        path = base / name
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(raw, dict):
+            wanted = ("wslengineenabled", "filesharingdirectories")
+            return {k.lower(): v for k, v in raw.items() if k.lower() in wanted}
+    return {}
+
+
+def _covered(path: Path, shared: list[str]) -> bool:
+    target = os.path.normcase(os.path.normpath(str(path)))
+    for item in shared:
+        root = os.path.normcase(os.path.normpath(str(item)))
+        if target == root or target.startswith(root.rstrip("\\/") + os.sep):
+            return True
+    return False
+
+
+def docker_file_sharing(
+    paths: list[Path], *, wsl_available: bool, settings_dir: Path | None = None
+) -> Check | None:
+    """D-22: sem WSL2, o Docker Desktop só monta pastas da lista *File sharing* (senão pergunta a cada run).
+
+    Devolve None quando não se aplica (fora do Windows ou com o motor WSL2, que enxerga tudo).
+    """
+    from pipeorc.i18n import t
+
+    if platform.system() != "Windows":
+        return None
+    settings = _docker_desktop_settings(settings_dir)
+    wsl_engine = settings.get("wslengineenabled")
+    if wsl_engine is None:
+        wsl_engine = wsl_available  # padrão do Docker Desktop: WSL2 quando existe
+    if wsl_engine:
+        return None
+    shared = [str(x) for x in settings.get("filesharingdirectories") or []]
+    unique: list[Path] = []
+    for p in paths:
+        if all(os.path.normcase(str(p)) != os.path.normcase(str(u)) for u in unique):
+            unique.append(p)
+    missing = [p for p in unique if not _covered(p, shared)]
+    data = {"shared": shared, "missing": [str(p) for p in missing]}
+    if not missing:
+        return Check("docker_sharing", "ok", t("docker.sharing_ok"), data)
+    return Check(
+        "docker_sharing", "warn", t("docker.sharing_missing", paths=", ".join(str(p) for p in missing)), data
+    )
+
+
+def run_checks(home: Path, host: str, port: int, project_dirs: list[Path] | None = None) -> list[Check]:
     checks: list[Check] = []
     v = sys.version_info
     checks.append(
@@ -234,6 +310,10 @@ def run_checks(home: Path, host: str, port: int) -> list[Check]:
             {"status": d.status, **d.data},
         )
     )
+    if d.status == "ready" or d.data.get("desktop_installed"):
+        sharing = docker_file_sharing([home, *(project_dirs or [])], wsl_available=bool(d.data.get("wsl")))
+        if sharing is not None:
+            checks.append(sharing)
     return checks
 
 

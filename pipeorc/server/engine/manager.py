@@ -328,9 +328,10 @@ class RunManager:
                 else:
                     start_error = t("engine.secrets_missing", names=", ".join(missing)) if missing else None
             if start_error is not None:
+                # P-1: o motivo completo fica uma vez, no run; cada passo diz só que o run não começou
                 for tr in run.task_runs:
                     tr.state = TaskState.SKIPPED
-                    tr.error = start_error
+                    tr.error = t("engine.not_started")
                 repo.set_run_state(s, run, RunState.FAILED, error=start_error)
                 s.commit()
                 for tr in run.task_runs:

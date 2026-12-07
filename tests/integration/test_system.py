@@ -72,7 +72,9 @@ def test_doctor_has_the_rows_of_the_cli_without_the_cli_hint(client, monkeypatch
     monkeypatch.setattr(system_api, "orphan_containers", lambda home, alive: [fake])
     body = client.get("/system/doctor").json()
     rows = {row["name"]: row for row in body["rows"]}
-    assert list(rows) == ["python", "data_dir", "port", "docker", "server", "token", "containers"]
+    # docker_sharing só aparece com Docker Desktop sem WSL2 (D-22): depende da máquina
+    names = [name for name in rows if name != "docker_sharing"]
+    assert names == ["python", "data_dir", "port", "docker", "server", "token", "containers"]
     assert rows["server"]["status"] == "ok" and pipeorc.__version__ in rows["server"]["message"]
     assert rows["token"]["status"] == "ok"
     assert body["orphans"] == 1
@@ -179,3 +181,17 @@ def test_server_that_cannot_stop_itself_says_so(client, live_server):
     r = client.post("/system:restart")
     assert r.status_code == 409 and r.json()["error"]["code"] == "not_controllable"
     assert httpx.get(live_server.base_url + "/api/v1/health").status_code == 200
+
+
+def test_doctor_project_dirs_come_from_registered_files(live_server, client, exemplo_etl):
+    """D-22: as pastas dos projetos registrados entram na checagem de compartilhamento do Docker Desktop."""
+    from pipeorc.server.api.v1.system import project_dirs
+    from pipeorc.server.storage.db import make_engine, make_session_factory
+    from tests.integration.conftest import inline_pipeline, register_example, register_ir
+
+    register_example(client, exemplo_etl)
+    register_ir(client, inline_pipeline("sem_arquivo", [("a", "step", "def a():\n    return 1\n", {})]))
+    with make_session_factory(make_engine(live_server.settings.db_url))() as s:
+        assert project_dirs(s) == [exemplo_etl.parent]
+    rows = client.get("/system/doctor").json()["rows"]
+    assert {"python", "docker", "server", "token"} <= {r["name"] for r in rows}

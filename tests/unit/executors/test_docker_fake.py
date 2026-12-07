@@ -300,12 +300,18 @@ async def test_unreachable_docker_uses_doctor_message(tmp_path, monkeypatch):
     def boom():
         raise ConnectionError("pipe ausente")
 
-    monkeypatch.setattr(
-        "pipeorc.doctor.docker_status", lambda: DockerStatus("not_running", "Docker parado.", {})
-    )
+    seen: list[dict] = []
+
+    def fake_status(**kw):
+        seen.append(kw)
+        return DockerStatus("not_running", "Docker parado.", {})
+
+    monkeypatch.setattr("pipeorc.doctor.docker_status", fake_status)
     ex = DockerExecutor(tmp_path / "home", client_factory=boom)
     health = await ex.health()
     assert (health.status, health.message) == ("not_running", "Docker parado.")
+    # o ping já falhou: o diagnóstico só classifica, sem esperar o tempo limite de novo
+    assert seen[0] == {"ping": False, "sdk_error": "pipe ausente"}
     result = await ex.run(make_ctx(tmp_path, "def f(): pass\n", "f"), LogSink())
     assert result.error == "Docker parado." and not result.ok
 
