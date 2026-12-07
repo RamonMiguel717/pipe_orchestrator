@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Status | `Aprovado` — gate da Sprint 1 em 2026-12-06; P-1 e P-2 aceitas no mesmo dia; D-22 aguarda decisão |
+| Status | `Aprovado` — gate da Sprint 1 em 2026-12-06; P-1 e P-2 aceitas no mesmo dia; D-22 decidido em 2026-12-07 (opção A, na Sprint 3) |
 | Data | 2026-12-06 |
 | Versão entregue | 0.3.0 (`pyproject.toml`, `pipeorc/__init__.py`, `web/package.json`) |
 
@@ -41,7 +41,7 @@
 | D-19 | Os lockfiles valem só para Windows: o `pip-compile` resolve para a plataforma em que roda e inclui `pywin32` sem condição | Instalar por `requirements.lock` em Linux falha; o `pyproject.toml` continua valendo em qualquer sistema | Com o CI em Linux (D-7): gerar um par de lockfiles por plataforma |
 | D-20 | Imagens baixadas pelo pipeorc ficam no Docker | Ocupam disco (`python:3.12-slim` ocupa 179 MB nesta máquina); a remoção é pelo próprio Docker (`docker image prune`) | Aceito como está; reavaliar se o PO quiser limpeza pelo `doctor` |
 | D-21 | Com o Docker parado, o `doctor` não mostra a linha de contêineres esquecidos | Não há como listar sem o Docker; a linha volta quando ele liga | Aceito como está |
-| D-22 | Com o Docker Desktop no motor próprio (sem WSL2), toda pasta montada num contêiner precisa estar em *Settings → Resources → File sharing*; senão o Docker Desktop pergunta a cada pasta nova. O pipeorc cria uma pasta por tentativa (`runs\<run>\<tarefa>\attempt-N`), então a pergunta apareceria a cada run. Achado em 2026-12-06, depois do gate, numa sessão paralela | Na máquina do PO, resolvido ao compartilhar `C:\Users\ramon`. Outro usuário veria o aviso a cada passo Docker, e responder "No" falha o passo | Para o PO decidir. Opção A: o `doctor` confere se a pasta de dados e a do projeto estão compartilhadas e diz como fazer (pequena). Opção B: o executor copia os arquivos para dentro e para fora do contêiner em vez de montar pastas (maior; muda a Emenda 1 do ADR-0009) |
+| D-22 | Com o Docker Desktop no motor próprio (sem WSL2), toda pasta montada num contêiner precisa estar em *Settings → Resources → File sharing*; senão o Docker Desktop pergunta a cada pasta nova. O pipeorc cria uma pasta por tentativa (`runs\<run>\<tarefa>\attempt-N`), então a pergunta apareceria a cada run. Achado em 2026-12-06, depois do gate, numa sessão paralela | Na máquina do PO, resolvido ao compartilhar `C:\Users\ramon`. Outro usuário veria o aviso a cada passo Docker, e responder "No" falha o passo | **Decidido pelo PO em 2026-12-07: opção A**, item técnico da Sprint 3. Opções eram: A: o `doctor` confere se a pasta de dados e a do projeto estão compartilhadas e diz como fazer (pequena). Opção B: o executor copia os arquivos para dentro e para fora do contêiner em vez de montar pastas (maior; muda a Emenda 1 do ADR-0009) |
 
 ## 5. Situação dos débitos anteriores
 
