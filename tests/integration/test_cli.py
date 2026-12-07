@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
+import subprocess
 import time
 import tomllib
 
@@ -12,6 +14,7 @@ import yaml
 from typer.testing import CliRunner
 
 from pipeorc.cli.main import app
+from tests.integration.conftest import free_port
 
 runner = CliRunner()
 COMMANDS = [
@@ -43,6 +46,19 @@ def cli_env(live_server, monkeypatch):
     return live_server
 
 
+def test_register_with_redirected_output_on_a_cp1252_console(cli_env, exemplo_etl, python):
+    """Windows: com a saída redirecionada, o "✔" derrubava o comando e o registro ficava pela metade."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONUTF8"}
+    env.update(PYTHONIOENCODING="cp1252", COLUMNS="220")
+    r = subprocess.run(
+        [python, "-c", "from pipeorc.cli.main import app; app()", "register", str(exemplo_etl)],
+        capture_output=True,
+        env=env,
+    )
+    assert r.returncode == 0, r.stderr.decode("cp1252", "replace")
+    assert "etl_vendas registrada como versão 1" in r.stdout.decode("cp1252")
+
+
 def test_help_lists_commands_in_ptbr():
     r = _cli("--help")
     assert r.exit_code == 0
@@ -60,6 +76,8 @@ def test_help_lists_commands_in_ptbr():
 def test_init_twice_and_doctor_json(tmp_path, monkeypatch):
     home = tmp_path / "home"
     monkeypatch.setenv("PIPEORC_HOME", str(home))
+    # porta livre: um servidor de verdade na 7421 (a padrão) faria o doctor responder "ok"
+    monkeypatch.setenv("PIPEORC_PORT", str(free_port()))
     r = _cli("init")
     assert r.exit_code == 0 and "Token da API" in r.output and "po_" in r.output
     r2 = _cli("init")
@@ -224,6 +242,49 @@ def test_server_start_detach_status_stop(tmp_path, monkeypatch):
         time.sleep(0.3)
     assert _cli("server", "status").exit_code == 3
     assert not (home / "server.pid").exists()
+    # parou a pedido (o servidor encerrou sozinho e deixou anotado), não por ter sido morto
+    state = json.loads((home / "maintenance.json").read_text(encoding="utf-8"))
+    assert (state["action"], state["state"]) == ("stop", "done")
+
+
+def test_server_stop_kills_the_server_that_does_not_answer_the_request(tmp_path, monkeypatch):
+    from pipeorc.cli import local_ops
+    from tests.integration.conftest import free_port
+
+    home = tmp_path / "home"
+    monkeypatch.setenv("PIPEORC_HOME", str(home))
+    monkeypatch.setenv("PIPEORC_PORT", str(free_port()))
+    _cli("init")
+    try:
+        assert _cli("server", "start", "--detach").exit_code == 0
+        monkeypatch.setattr(local_ops, "ask_to_stop", lambda settings: False)
+    finally:
+        stop = _cli("server", "stop")
+    assert stop.exit_code == 0 and "Servidor parado." in stop.output
+    assert _cli("server", "status").exit_code == 3
+    assert not (home / "server.pid").exists() and not (home / "maintenance.json").exists()
+
+
+def test_server_stop_spares_another_program_that_got_the_same_pid(tmp_path, monkeypatch, python):
+    """O servidor morreu sem apagar o server.pid e o número foi para outro programa: não é para matar."""
+    home = tmp_path / "home"
+    monkeypatch.setenv("PIPEORC_HOME", str(home))
+    monkeypatch.setenv("PIPEORC_PORT", "1")  # nada escuta aqui
+    _cli("init")
+    other = subprocess.Popen([python, "-c", "import time; time.sleep(60)"])
+    try:
+        pid_file = home / "server.pid"
+        pid_file.write_text(str(other.pid), encoding="utf-8")
+        long_ago = time.time() - 3600
+        os.utime(pid_file, (long_ago, long_ago))  # o arquivo é mais velho que o processo
+        r = _cli("server", "stop")
+        assert r.exit_code == 0 and "não existe mais" in r.output and "Servidor parado." not in r.output
+        time.sleep(0.5)
+        assert other.poll() is None
+        assert not pid_file.exists()
+    finally:
+        other.kill()
+        other.wait()
 
 
 def test_cli_talks_only_through_api(root: pathlib.Path):

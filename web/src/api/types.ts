@@ -51,6 +51,82 @@ export interface PipelineOut {
   schedules_enabled: number;
   /** Próximo disparo entre os agendamentos habilitados (ISO UTC) ou null. */
   next_fire_at: string | null;
+  /** Arquivo .py de onde a versão atual foi registrada (null no construtor de blocos). */
+  source_path?: string | null;
+}
+
+export interface VersionDiff {
+  added: string[];
+  removed: string[];
+  changed: string[];
+}
+
+export interface RegisterResult {
+  pipeline: PipelineOut;
+  version: VersionOut;
+  /** false = o arquivo não mudou; a pipeline continua na mesma versão. */
+  created: boolean;
+  diff: VersionDiff | null;
+  schedule: ScheduleOut | null;
+}
+
+export interface RegisteredFile {
+  path: string;
+  warnings: string[];
+  pipelines: RegisterResult[];
+}
+
+export interface RegisterFileResult {
+  files: RegisteredFile[];
+}
+
+export type SystemAction = "stop" | "restart" | "update";
+
+export interface MaintenanceOut {
+  action: SystemAction | string;
+  state: "running" | "done" | "failed" | string;
+  step: string;
+  message: string;
+  notes: string[];
+  started_at: string | null;
+  finished_at: string | null;
+  /** Fim do registro da operação; só vem em /system/maintenance. */
+  log?: string | null;
+}
+
+export interface SystemOut {
+  version: string;
+  /** Muda a cada partida do servidor: é como a interface sabe que ele reiniciou. */
+  boot_id: string;
+  pid: number;
+  started_at: string;
+  url: string;
+  data_dir: string;
+  python: string;
+  local_python: string;
+  active_runs: number;
+  pending_runs: number;
+  controllable: boolean;
+  ui_built: boolean;
+  update: { available: boolean; reason: string; repo: string | null; ui: boolean };
+  maintenance: MaintenanceOut | null;
+}
+
+export interface SystemActionOut {
+  action: SystemAction;
+  boot_id: string;
+}
+
+export interface DoctorRow {
+  name: string;
+  status: "ok" | "warn" | "error" | string;
+  message: string;
+  data?: Record<string, unknown>;
+}
+
+export interface DoctorOut {
+  rows: DoctorRow[];
+  orphans: number;
 }
 
 export interface PipelinePatch {

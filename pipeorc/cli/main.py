@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 import webbrowser
 from pathlib import Path
@@ -103,6 +102,18 @@ def _version_callback(value: bool) -> None:
         raise typer.Exit()
 
 
+def _tolerant_streams() -> None:
+    """Saída redirecionada no Windows usa a codificação do console (cp1252), que não tem símbolos como "✔":
+    em vez de derrubar o comando no meio (um registro ficava pela metade), o símbolo sai como "?"."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None and (getattr(stream, "encoding", None) or "").lower() not in (
+            "utf-8",
+            "utf8",
+        ):
+            reconfigure(errors="replace")
+
+
 @app.callback()
 def _root(
     version: Annotated[
@@ -110,6 +121,7 @@ def _root(
     ] = False,
 ) -> None:
     """pipeorc"""
+    _tolerant_streams()
 
 
 # ---------------------------------------------------------------------------- init / doctor / ui
@@ -138,13 +150,13 @@ def doctor(
 ) -> None:
     """Diagnostica Python, diretório de dados, porta, Docker, contêineres esquecidos e o servidor."""
     from pipeorc.cli import local_ops
-    from pipeorc.doctor import checks_as_dicts, orphan_containers, remove_containers, run_checks
+    from pipeorc.doctor import docker_ready, orphan_containers, remove_containers, report_rows, run_checks
 
     s = _settings(home)
     checks = run_checks(s.home, s.host, s.port)
     alive = local_ops.server_alive(s)
-    docker_ready = any(c.name == "docker" and c.data.get("status") == "ready" for c in checks)
-    orphans = orphan_containers(s.home, bool(alive)) if docker_ready else []
+    with_docker = docker_ready(checks)
+    orphans = orphan_containers(s.home, bool(alive)) if with_docker else []
     if clean and orphans:
         if not yes and not as_json and not typer.confirm(t("docker.orphans_confirm", count=len(orphans))):
             raise typer.Exit(EXIT_FAIL)
@@ -152,32 +164,13 @@ def doctor(
         if not as_json:
             console.print(t("docker.orphans_removed", count=removed))
         orphans = orphan_containers(s.home, bool(alive))
-    server_check: dict[str, Any] = {
-        "name": "server",
-        "status": "ok" if alive else "warn",
-        "message": t("cli.doctor.server_up", url=s.base_url, version=alive["version"])
-        if alive
-        else t("cli.doctor.server_down", url=s.base_url),
-        "data": {"alive": bool(alive)},
-    }
-    token_check: dict[str, Any] = {
-        "name": "token",
-        "status": "ok" if s.token else "warn",
-        "message": t("cli.doctor.token_ok") if s.token else t("cli.doctor.token_missing"),
-        "data": {},
-    }
-    rows = checks_as_dicts(checks) + [server_check, token_check]
-    if docker_ready:
-        names = ", ".join(c.name for c in orphans)
-        found = f"{t('docker.orphans_found', count=len(orphans))} {names}. {t('docker.orphans_hint')}"
-        rows.append(
-            {
-                "name": "containers",
-                "status": "warn" if orphans else "ok",
-                "message": found if orphans else t("docker.orphans_none"),
-                "data": {"orphans": [c.__dict__ for c in orphans]},
-            }
-        )
+    rows = report_rows(
+        checks,
+        base_url=s.base_url,
+        server_version=alive["version"] if alive else None,
+        has_token=bool(s.token),
+        orphans=orphans if with_docker else None,
+    )
     if as_json:
         _print_json(rows)
         return
@@ -235,12 +228,13 @@ def server_stop(home: HomeOpt = None) -> None:
     from pipeorc.cli import local_ops
 
     s = _settings(home)
-    if local_ops.stop_detached(s):
+    result = local_ops.stop_detached(s)
+    if result == "stopped":
         console.print(t("cli.server.stopped"))
-    else:
-        console.print(t("cli.server.no_pid"))
-        if local_ops.server_alive(s):
-            console.print(t("cli.server.still_running", url=s.base_url))
+        return
+    console.print(t("cli.server.stale_pid") if result == "stale" else t("cli.server.no_pid"))
+    if local_ops.server_alive(s):
+        console.print(t("cli.server.still_running", url=s.base_url))
 
 
 @server_app.command("status")
@@ -268,20 +262,20 @@ def server_status(home: HomeOpt = None, as_json: JsonOpt = False) -> None:
 
 # ---------------------------------------------------------------------------- register / pipelines / show
 def _discover(path: Path, python: str) -> dict[str, Any]:
-    proc = subprocess.run(
-        [python, "-m", "pipeorc.sdk.discovery", str(path)], capture_output=True, text=True, encoding="utf-8"
-    )
-    if proc.returncode == 3:
-        _fail(t("cli.register.tag_error", path=path, detail=proc.stderr.strip()))
-    if proc.returncode != 0:
-        _fail(t("cli.register.import_error", path=path, detail=proc.stderr.strip()[-2000:]))
-    return json.loads(proc.stdout)
+    from pipeorc.sdk.discovery import DiscoveryError, discover_in_subprocess
+
+    try:
+        return discover_in_subprocess(path, python)
+    except DiscoveryError as e:
+        key = "cli.register.tag_error" if e.kind == "tags" else "cli.register.import_error"
+        _fail(t(key, path=path, detail=e.detail))
+        raise  # _fail sempre sai; a linha existe para o verificador de tipos
 
 
 def _python_files(path: Path) -> list[Path]:
-    if path.is_dir():
-        return sorted(p for p in path.glob("*.py") if not p.name.startswith("_"))
-    return [path]
+    from pipeorc.sdk.discovery import python_files
+
+    return python_files(path)
 
 
 @app.command()
@@ -635,6 +629,26 @@ def configure(
         _print_json(pipe)
         return
     console.print(t("cli.configure.done", name=pipe["name"], max_parallel_runs=pipe["max_parallel_runs"]))
+
+
+@app.command()
+def delete(
+    name: str,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help=t("cli.delete.yes"))] = False,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Exclui uma pipeline do servidor, com versões, agendamentos e runs. O arquivo .py não é tocado."""
+    if not yes and not typer.confirm(t("cli.delete.confirm", name=name)):
+        console.print(t("cli.delete.aborted"))
+        raise typer.Exit(EXIT_FAIL)
+    try:
+        with _client(home, server, token) as api:
+            api.delete_pipeline(name)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    console.print(t("cli.delete.done", name=name))
 
 
 # ---------------------------------------------------------------------------- schedules

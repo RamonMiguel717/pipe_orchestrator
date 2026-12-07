@@ -7,6 +7,8 @@ Duas portas de entrada para definir uma pipeline, que convergem para a mesma def
 1. **Código com tags** — o desenvolvedor anota o próprio código com tags; o sistema interpreta e monta a pipeline.
 2. **Construtor de blocos** — dentro do app, o usuário cria blocos de ação (cada um com a tag do tipo de ação) e compartimenta o código em cada bloco.
 
+**Para usar o sistema** (escrever, registrar, rodar e atualizar pipelines), comece pelo [Guia do usuário](docs/07-entrega-final/guia-do-usuario.md): explica como o pipeorc funciona e traz um tutorial completo.
+
 ## Estado atual
 
 | Etapa | Situação |
@@ -50,7 +52,7 @@ def etl_vendas():
     notificar(wait_for=gravado)     # ordem sem dados
 ```
 
-Exemplo completo em [exemplos/etl_vendas.py](exemplos/etl_vendas.py).
+Exemplo completo em [exemplos/etl_vendas.py](exemplos/etl_vendas.py). Passo a passo para criar e atualizar a sua no [Guia do usuário](docs/07-entrega-final/guia-do-usuario.md).
 
 ## Desenvolvimento
 
@@ -113,6 +115,22 @@ Dê dois cliques em `pipeorc-menu.cmd`, na raiz do projeto. O menu liga o servid
 
 Arrastar um `.py` para cima do `pipeorc-menu.cmd` registra a pipeline e abre o menu. O menu usa a pasta de dados padrão (`%LOCALAPPDATA%\pipeorc`, ou a de `PIPEORC_HOME`) e guarda nela o último arquivo e a última pipeline.
 
+## Operação pela interface
+
+As operações do menu também estão na interface, na página **Operação** (`http://127.0.0.1:7421/system`, item "Operação" do cabeçalho):
+
+| No menu | Na página Operação |
+|---|---|
+| 2 | **Registrar ou atualizar:** cole o caminho completo do `.py` (ou de uma pasta) e clique em Registrar. Os arquivos já registrados ficam listados, com "Registrar de novo" |
+| 3 | **Rodar e acompanhar:** escolha a pipeline e clique em "Executar e acompanhar"; abre a página do run, com estados e logs ao vivo |
+| 4 | **Runs recentes:** os seis últimos, atualizados ao vivo |
+| 5 | **Diagnóstico:** as verificações do `pipeorc doctor`, com botão para remover contêineres esquecidos |
+| 6, 7 e 8 | **Servidor:** Reiniciar, "Atualizar o pipeorc e reiniciar" e Parar. A página espera o servidor voltar e mostra o registro da última operação |
+
+O caminho é o da máquina onde o servidor roda: no Explorador de Arquivos, Shift + botão direito no arquivo, "Copiar como caminho", e cole (as aspas são ignoradas). O navegador não envia o arquivo; o servidor lê o `.py` no lugar, como o `pipeorc register`.
+
+Duas coisas continuam fora da interface, porque ela depende do servidor ligado: **ligar um servidor parado** (opção 1 do menu, ou `pipeorc server start --detach`) e a opção 1 em si (abrir a interface). Reiniciar, atualizar e parar interrompem os runs em execução; a página avisa antes quando há algum. O botão de atualizar só aparece habilitado quando o pipeorc roda do código-fonte (instalação editável); o registro fica em `maintenance.log`, na pasta de dados.
+
 ## Uso local
 
 ```powershell
@@ -131,11 +149,38 @@ Arrastar um `.py` para cima do `pipeorc-menu.cmd` registra a pipeline e abre o m
 .venv\Scripts\pipeorc run etl_vendas --watch
 ```
 
+## Acessar a interface
+
+Com o servidor ligado (`server start --detach`):
+
 ```powershell
 .venv\Scripts\pipeorc ui
 ```
 
-O `pipeorc ui` abre a interface em `http://127.0.0.1:7421` já com o token, mas não liga o servidor: ligue-o antes com `server start --detach`. Abrindo o endereço direto no navegador, a interface pede o token, que fica no `config.toml` da pasta de dados.
+Abre `http://127.0.0.1:7421` no navegador padrão **já autenticado**. O navegador guarda o acesso: nas próximas vezes basta abrir o endereço. É o caminho recomendado — não é preciso copiar token nenhum.
+
+Se a tela **"Conectar ao pipeorc"** aparecer (outro navegador, janela anônima, endereço digitado à mão), rode `pipeorc ui` de novo ou cole o token. Este comando copia o token para a área de transferência, sem as aspas:
+
+```powershell
+$dados = if ($env:PIPEORC_HOME) { $env:PIPEORC_HOME } else { "$env:LOCALAPPDATA\pipeorc" }
+(Select-String -Path "$dados\config.toml" -Pattern '^token = "(.+)"').Matches[0].Groups[1].Value | Set-Clipboard
+```
+
+**"O servidor recusou o token"** quer dizer que o valor colado não é o deste servidor. As causas, da mais comum para a menos:
+
+| Causa | Como resolver |
+|---|---|
+| Token copiado do `config.toml` **com as aspas** | Cole só o valor (`po_...`), ou use o comando acima |
+| Token de **outra pasta de dados** (outro `PIPEORC_HOME`, um servidor de teste, uma instalação antiga, um servidor ligado por um programa empacotado: veja "duas pastas de dados" abaixo) | Cada pasta de dados tem o seu token; use o do `config.toml` da pasta do servidor que está ligado |
+| Token trocado por `pipeorc token reset` ou revogado | `pipeorc ui` usa sempre o atual |
+
+Outras situações:
+
+- **Página em branco ou "Not Found" em `/`:** a interface não foi compilada. Precisa do Node 20+; compile com a opção 7 do `pipeorc-menu.cmd` (ou "Atualizar o pipeorc e reiniciar", na página Operação de uma interface antiga), ou `npm ci` e `npm run build` na pasta `web`, e reinicie o servidor.
+- **Nada responde no endereço:** o servidor está desligado. `pipeorc server status` confirma; `pipeorc ui` não liga o servidor.
+- **O menu e o terminal mostram dados diferentes, ou o banco acusa `database disk image is malformed`:** há duas pastas de dados. Programas instalados como pacote do Windows (MSIX), e tudo o que eles iniciam, recebem uma cópia privada de `%LOCALAPPDATA%`; um servidor ligado por um deles usa outra `%LOCALAPPDATA%\pipeorc`, com outro token, e os arquivos do SQLite das duas pastas podem se misturar. Defina a variável de usuário `PIPEORC_HOME` com uma pasta fora de `AppData` (por exemplo `C:\Users\<você>\pipeorc-data`) e use só ela; `pipeorc doctor` mostra a pasta em uso.
+- **`127.0.0.1` e `localhost` contam como sites diferentes** para o navegador: o acesso guardado em um não vale no outro.
+- **Ir direto a um run:** `http://127.0.0.1:7421/runs/<id do run>` (o id aparece em `pipeorc runs`).
 
 Passos em contêiner: [exemplos/etl_docker.py](exemplos/etl_docker.py) roda um passo em `python:3.12-slim` e outro em `alpine` (precisa do Docker Desktop ligado e do segredo `DB_URL`; veja o cabeçalho do arquivo).
 

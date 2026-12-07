@@ -17,6 +17,41 @@ def _run_discovery(python: str, path: pathlib.Path) -> subprocess.CompletedProce
     )
 
 
+def test_discovery_output_is_utf8_whatever_the_console(python, tmp_path):
+    """Windows: com o console em cp1252, um acento na descrição quebrava o `pipeorc register`."""
+    mod = tmp_path / "com_acento.py"
+    mod.write_text(
+        textwrap.dedent(
+            """
+            from pipeorc import pipeline, step
+
+            @step
+            def a(rotulo):
+                return 1
+
+            @pipeline
+            def p():
+                \"\"\"Extração diária das reclamações.\"\"\"
+                a(rotulo="relatório")
+            """
+        ),
+        encoding="utf-8",
+    )
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONUTF8"}
+    env["PYTHONIOENCODING"] = "cp1252"  # o padrão do console do Windows, em qualquer sistema
+    r = subprocess.run(
+        [python, "-m", "pipeorc.sdk.discovery", str(mod)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    assert r.returncode == 0, r.stderr
+    ir = json.loads(r.stdout)["pipelines"][0]
+    assert ir["pipeline"]["description"] == "Extração diária das reclamações."
+    assert ir["tasks"][0]["params"] == {"rotulo": "relatório"}
+
+
 def test_discovery_subprocess_outputs_ir(python, exemplo_etl):
     r = _run_discovery(python, exemplo_etl)
     assert r.returncode == 0, r.stderr

@@ -280,6 +280,20 @@ class RunManager:
                 return t("engine.executor_unavailable", kind=kind, reason=health.message)
         return None
 
+    @staticmethod
+    def _code_error(ir: PipelineIR) -> str | None:
+        """O run não começa se o arquivo da pipeline sumiu (pasta movida, renomeada ou apagada)."""
+        missing = sorted(
+            {
+                tk.code.path
+                for tk in ir.tasks
+                if tk.code is not None and tk.code.kind == "module" and not Path(tk.code.path).is_file()
+            }
+        )
+        if not missing:
+            return None
+        return t("engine.code_missing_start", reason=t("engine.code_missing", path=", ".join(missing)))
+
     def _stopped_task_state(self, active: ActiveRun) -> tuple[TaskState, str]:
         if active.stop_reason == STOP_CANCEL:
             return TaskState.CANCELLED, t("engine.cancelled")
@@ -304,7 +318,7 @@ class RunManager:
             for tk in ir.tasks:
                 needed |= secret_refs(tk)
             # executores: um passo Docker com o Docker parado falha o run antes de começar (S1-11)
-            start_error = await self._executors_error(ir)
+            start_error = self._code_error(ir) or await self._executors_error(ir)
             secrets: dict[str, str] = {}
             if start_error is None:
                 try:
@@ -537,6 +551,9 @@ class RunManager:
                 raise ParamError(
                     t("api.run.executor_unavailable", kind=task.executor.kind, reason="não configurado")
                 )
+            if task.code is not None and task.code.kind == "module" and not Path(task.code.path).is_file():
+                # o arquivo sumiu depois de o run começar (a checagem de início cobre o caso comum)
+                raise ParamError(t("engine.code_missing", path=task.code.path))
             resolved = resolve(task, ir.pipeline.params, run_params, secrets)
             inputs = self._collect_inputs(run_id, task)
             task_json = {

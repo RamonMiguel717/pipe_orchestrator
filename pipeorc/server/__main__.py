@@ -5,10 +5,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-import uvicorn
-
 from pipeorc.server.config import load_settings
-from pipeorc.server.main import create_app
+from pipeorc.server.main import serve
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -19,10 +17,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--log-level", default=None)
     args = parser.parse_args(argv)
     settings = load_settings(args.home, host=args.host, port=args.port, log_level=args.log_level)
-    app = create_app(settings)
-    uvicorn.run(
-        app, host=settings.host, port=settings.port, log_level=settings.log_level.lower(), access_log=False
-    )
+    serve(settings)
     return 0
 
 

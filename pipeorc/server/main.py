@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -77,6 +79,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             run_manager=manager,
             scheduler=scheduler,
             vault=vault,
+            boot_id=uuid.uuid4().hex,
+            request_shutdown=getattr(app.state, "request_shutdown", None),
         )
         for run_id in resubmit:  # runs que esperavam na fila antes do reinício (S2-10)
             manager.submit(run_id)
@@ -143,3 +147,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return FileResponse(index)
 
     return app
+
+
+# Depois de pedir para sair, o uvicorn espera as conexões abertas; os fluxos de eventos (SSE) da interface
+# nunca fecham sozinhos, então sem limite o encerramento ficaria esperando para sempre.
+GRACEFUL_SHUTDOWN_S = 3
+
+
+def serve(settings: Settings) -> None:
+    """Roda o servidor até ele ser encerrado (sinal, Ctrl+C ou pedido pela API em /system)."""
+    app = create_app(settings)
+    config = uvicorn.Config(
+        app,
+        host=settings.host,
+        port=settings.port,
+        log_level=settings.log_level.lower(),
+        access_log=False,
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,
+    )
+    server = uvicorn.Server(config)
+
+    def request_shutdown() -> None:
+        server.should_exit = True
+
+    app.state.request_shutdown = request_shutdown
+    server.run()

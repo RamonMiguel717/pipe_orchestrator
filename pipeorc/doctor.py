@@ -239,3 +239,58 @@ def run_checks(home: Path, host: str, port: int) -> list[Check]:
 
 def checks_as_dicts(checks: list[Check]) -> list[dict[str, Any]]:
     return [asdict(c) for c in checks]
+
+
+def report_rows(
+    checks: list[Check],
+    *,
+    base_url: str,
+    server_version: str | None,
+    has_token: bool,
+    orphans: list[ProductContainer] | None,
+    cli_hint: bool = True,
+) -> list[dict[str, Any]]:
+    """Linhas do diagnóstico completo, iguais na CLI (`pipeorc doctor`) e na interface.
+
+    `orphans=None` quando não dá para listar contêineres (Docker fora do ar): a linha não aparece.
+    `cli_hint=False` tira a dica do comando de limpeza (a interface tem um botão para isso).
+    """
+    from pipeorc.i18n import t
+
+    alive = server_version is not None
+    rows = checks_as_dicts(checks)
+    rows.append(
+        {
+            "name": "server",
+            "status": "ok" if alive else "warn",
+            "message": t("cli.doctor.server_up", url=base_url, version=server_version)
+            if alive
+            else t("cli.doctor.server_down", url=base_url),
+            "data": {"alive": alive},
+        }
+    )
+    rows.append(
+        {
+            "name": "token",
+            "status": "ok" if has_token else "warn",
+            "message": t("cli.doctor.token_ok") if has_token else t("cli.doctor.token_missing"),
+            "data": {},
+        }
+    )
+    if orphans is not None:
+        found = f"{t('docker.orphans_found', count=len(orphans))} {', '.join(c.name for c in orphans)}."
+        if cli_hint:
+            found += f" {t('docker.orphans_hint')}"
+        rows.append(
+            {
+                "name": "containers",
+                "status": "warn" if orphans else "ok",
+                "message": found if orphans else t("docker.orphans_none"),
+                "data": {"orphans": [asdict(c) for c in orphans]},
+            }
+        )
+    return rows
+
+
+def docker_ready(checks: list[Check]) -> bool:
+    return any(c.name == "docker" and c.data.get("status") == "ready" for c in checks)

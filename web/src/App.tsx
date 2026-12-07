@@ -5,6 +5,7 @@ import { PipelineDetailPage } from "./pages/PipelineDetailPage";
 import { PipelinesPage } from "./pages/PipelinesPage";
 import { RunDetailPage } from "./pages/RunDetailPage";
 import { RunsPage } from "./pages/RunsPage";
+import { SystemPage } from "./pages/SystemPage";
 
 export function App() {
   return (
@@ -15,6 +16,7 @@ export function App() {
         <Route path="/pipelines/:ref" element={<PipelineDetailPage />} />
         <Route path="/runs" element={<RunsPage />} />
         <Route path="/runs/:id" element={<RunDetailPage />} />
+        <Route path="/system" element={<SystemPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

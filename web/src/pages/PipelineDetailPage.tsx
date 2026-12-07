@@ -12,6 +12,7 @@ import {
 } from "../api/queries";
 import type { PipelineOut } from "../api/types";
 import { useLiveRefresh } from "../api/useLiveRefresh";
+import { DeletePipelineButton } from "../components/DeletePipelineButton";
 import { MaxParallelRunsEditor } from "../components/MaxParallelRunsEditor";
 import { RunButton } from "../components/RunButton";
 import { SchedulesCard } from "../components/SchedulesCard";
@@ -114,7 +115,12 @@ export function PipelineDetailPage() {
           </span>
         }
         subtitle={p.description || t("pipelines.noDescription")}
-        actions={<RunButton pipeline={p.name} />}
+        actions={
+          <>
+            <RunButton pipeline={p.name} />
+            <DeletePipelineButton name={p.name} pipelineRef={ref} />
+          </>
+        }
       />
 
       <div className="meta-strip">

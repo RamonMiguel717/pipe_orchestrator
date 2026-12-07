@@ -1,16 +1,22 @@
 from __future__ import annotations
 
 import json
+import shutil
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
 from pipeorc.i18n import t
 from pipeorc.ir import PipelineIR, canonical_dict, to_yaml
+from pipeorc.sdk.discovery import DiscoveryError, discover_in_subprocess, python_files
 from pipeorc.server.api.errors import ApiError
 from pipeorc.server.api.schemas import (
     PipelineOut,
     PipelinePatch,
+    RegisteredFile,
+    RegisterFileIn,
+    RegisterFileResult,
     RegisterResult,
     VersionDiff,
     VersionOut,
@@ -18,7 +24,7 @@ from pipeorc.server.api.schemas import (
     version_out,
 )
 from pipeorc.server.api.v1.schedules import schedule_out
-from pipeorc.server.deps import get_session
+from pipeorc.server.deps import AppState, get_session, get_state
 from pipeorc.server.scheduler import cron
 from pipeorc.server.services import schedules as schedule_service
 from pipeorc.server.storage import repo
@@ -47,18 +53,22 @@ def _diff(previous: PipelineIR | None, current: PipelineIR) -> VersionDiff | Non
     )
 
 
-@router.post("/pipelines:register", response_model=RegisterResult, status_code=201)
-def register(ir: PipelineIR, session: Session = Depends(get_session)) -> RegisterResult:
-    if ir.pipeline.schedule is not None:
-        try:
-            cron.validate(ir.pipeline.schedule.cron, cron.LOCAL_TZ)
-        except cron.ScheduleError as e:
-            raise ApiError(
-                422,
-                "ir_invalid",
-                t("api.ir_invalid"),
-                [{"field": "pipeline.schedule.cron", "message": str(e)}],
-            ) from None
+def _check_schedule(ir: PipelineIR) -> None:
+    if ir.pipeline.schedule is None:
+        return
+    try:
+        cron.validate(ir.pipeline.schedule.cron, cron.LOCAL_TZ)
+    except cron.ScheduleError as e:
+        raise ApiError(
+            422,
+            "ir_invalid",
+            t("api.ir_invalid"),
+            [{"field": "pipeline.schedule.cron", "message": str(e)}],
+        ) from None
+
+
+def _register(session: Session, ir: PipelineIR) -> RegisterResult:
+    _check_schedule(ir)
     project = repo.default_project(session)
     existing = repo.get_pipeline(session, project.id, ir.pipeline.name)
     previous = None
@@ -83,6 +93,66 @@ def register(ir: PipelineIR, session: Session = Depends(get_session)) -> Registe
     )
 
 
+@router.post("/pipelines:register", response_model=RegisterResult, status_code=201)
+def register(ir: PipelineIR, session: Session = Depends(get_session)) -> RegisterResult:
+    return _register(session, ir)
+
+
+DISCOVERY_TIMEOUT_S = 120.0
+
+
+@router.post("/pipelines:register-file", response_model=RegisterFileResult, status_code=201)
+def register_file(
+    body: RegisterFileIn,
+    session: Session = Depends(get_session),
+    state: AppState = Depends(get_state),
+) -> RegisterFileResult:
+    """Registra as pipelines de um arquivo `.py` (ou de uma pasta) **desta máquina**, como `pipeorc register`.
+
+    O arquivo é importado em subprocesso, com o interpretador do executor Local; nada é registrado se algum
+    arquivo falhar. Aspas em volta do caminho (como no "Copiar como caminho" do Windows) são ignoradas.
+    """
+    raw = body.path.strip().strip("\"'").strip()
+    path = Path(raw).expanduser()
+    if not raw or not path.is_absolute():
+        raise ApiError(422, "path_not_absolute", t("api.register_file.relative"))
+    path = path.resolve()
+    if not path.exists():
+        raise ApiError(422, "file_not_found", t("api.register_file.missing", path=path))
+    if path.is_file() and path.suffix.lower() != ".py":
+        raise ApiError(422, "not_python", t("api.register_file.not_python", path=path))
+    files = python_files(path)
+    if not files:
+        raise ApiError(422, "no_pipelines", t("api.register_file.empty_dir", path=path))
+    session.commit()  # a importação pode levar segundos: nada de transação aberta no banco enquanto isso
+
+    found: list[tuple[Path, list[str], list[PipelineIR]]] = []
+    for file in files:
+        try:
+            result = discover_in_subprocess(file, state.settings.local_python, DISCOVERY_TIMEOUT_S)
+        except DiscoveryError as e:
+            raise ApiError(
+                422,
+                f"discovery_{e.kind}",
+                t(f"api.register_file.{e.kind}", path=file),
+                [{"field": str(file), "message": e.detail}],
+            ) from None
+        irs = [PipelineIR.model_validate(p) for p in result["pipelines"]]
+        for ir in irs:
+            _check_schedule(ir)
+        found.append((file, list(result["warnings"]), irs))
+    if not any(irs for _, _, irs in found):
+        raise ApiError(422, "no_pipelines", t("api.register_file.none", path=path))
+    return RegisterFileResult(
+        files=[
+            RegisteredFile(
+                path=str(file), warnings=warnings, pipelines=[_register(session, ir) for ir in irs]
+            )
+            for file, warnings, irs in found
+        ]
+    )
+
+
 @router.patch("/pipelines/{ref}", response_model=PipelineOut)
 def patch_pipeline(ref: str, body: PipelinePatch, session: Session = Depends(get_session)) -> PipelineOut:
     pipe = _get(session, ref)
@@ -104,8 +174,22 @@ def get_pipeline(ref: str, session: Session = Depends(get_session)) -> PipelineO
 
 
 @router.delete("/pipelines/{ref}", status_code=204)
-def delete_pipeline(ref: str, session: Session = Depends(get_session)) -> Response:
-    repo.delete_pipeline(session, _get(session, ref))
+def delete_pipeline(
+    ref: str, session: Session = Depends(get_session), state: AppState = Depends(get_state)
+) -> Response:
+    """Apaga a pipeline, as versões, os agendamentos, os runs e as pastas dos runs.
+
+    Recusa com 409 enquanto houver run da pipeline na fila ou em execução. O código da
+    pipeline, no disco do usuário, não é tocado.
+    """
+    pipe = _get(session, ref)
+    active = repo.count_active_runs(session, pipe.id)
+    if active:
+        raise ApiError(409, "pipeline_busy", t("api.pipeline.delete_busy", name=pipe.name, count=active))
+    run_ids = repo.delete_pipeline(session, pipe)
+    session.commit()
+    for run_id in run_ids:
+        shutil.rmtree(state.settings.runs_dir / run_id, ignore_errors=True)
     return Response(status_code=204)
 
 

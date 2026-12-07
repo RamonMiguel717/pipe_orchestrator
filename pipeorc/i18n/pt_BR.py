@@ -31,7 +31,55 @@ MESSAGES: dict[str, str] = {
     "api.prune.no_rule": (
         "Informe days ou keep (ou configure [retention] no config.toml) para saber o que remover."
     ),
+    "api.pipeline.delete_busy": (
+        "A pipeline '{name}' tem {count} run(s) na fila ou em execução. "
+        "Cancele ou espere terminar antes de excluir."
+    ),
     "api.run.already_finished": "O run '{run_id}' já terminou ({state}); não há o que cancelar.",
+    # Registro por caminho de arquivo (interface)
+    "api.register_file.relative": (
+        "Informe o caminho completo do arquivo .py ou da pasta, desde a unidade (ex.: C:/projetos/etl.py)."
+    ),
+    "api.register_file.missing": "Arquivo ou pasta não encontrado nesta máquina: {path}",
+    "api.register_file.not_python": "Não é um arquivo .py nem uma pasta: {path}",
+    "api.register_file.empty_dir": "Nenhum arquivo .py na pasta {path}",
+    "api.register_file.tags": "Erro nas tags de {path}",
+    "api.register_file.import": "Não foi possível importar {path}",
+    "api.register_file.timeout": "A importação de {path} demorou demais e foi interrompida",
+    "api.register_file.none": "Nenhuma pipeline com @pipeline encontrada em {path}",
+    # Operação do servidor pela API (/system)
+    "system.not_controllable": (
+        "Este servidor não aceita parar nem reiniciar pela API: não foi iniciado pelo pipeorc "
+        "(server start ou python -m pipeorc.server)."
+    ),
+    "system.maintenance_running": "Já há uma operação de manutenção em andamento; espere ela terminar.",
+    "system.update_unavailable": (
+        "A atualização por aqui só existe quando o pipeorc roda da pasta do código-fonte (instalação "
+        "editável). Instalado por pipx, atualize pelo pipx."
+    ),
+    "system.spawn_failed": "Não foi possível iniciar a operação: {reason}",
+    "maintenance.interrupted": "A operação foi interrompida antes de terminar. Veja o registro.",
+    "maintenance.waiting_stop": "Esperando o servidor encerrar...",
+    "maintenance.forcing_stop": "O servidor não saiu sozinho; encerrando à força.",
+    "maintenance.starting": "Ligando o servidor...",
+    "maintenance.step.deps": "Dependências Python (arquivo de travas)...",
+    "maintenance.step.package": "Pacote pipeorc (modo editável)...",
+    "maintenance.step.ui_deps": "Dependências da interface (npm ci)...",
+    "maintenance.step.ui_build": "Refazendo a interface (npm run build)...",
+    "maintenance.step_failed": "O comando terminou com código {code}.",
+    "maintenance.step_timeout": "O comando passou de {minutes} min e foi interrompido.",
+    "maintenance.no_node": "Node.js não encontrado: a interface não foi refeita.",
+    "maintenance.not_back": (
+        "O servidor não voltou a responder. Veja server.out.log em {home} e ligue-o com "
+        "pipeorc-menu.cmd ou: pipeorc server start --detach"
+    ),
+    "maintenance.update_failed": (
+        "A atualização falhou em: {step} O servidor foi religado com o que já estava instalado."
+    ),
+    "maintenance.done.restart": "Servidor reiniciado.",
+    "maintenance.done.update": "pipeorc atualizado e servidor reiniciado.",
+    "maintenance.done.stop": "Servidor parado a pedido (botão Parar da interface ou `pipeorc server stop`).",
+    "maintenance.crashed": "A operação falhou por um erro inesperado. Veja o registro.",
     # Agendamentos
     "schedule.bad_cron": (
         "Expressão cron inválida: '{cron}'. Use 5 campos (minuto hora dia mês dia-da-semana), "
@@ -61,6 +109,11 @@ MESSAGES: dict[str, str] = {
     "engine.server_restart": "o servidor foi reiniciado enquanto o run estava em execução",
     "engine.outputs_unreadable": "não foi possível ler outputs.json da tarefa a montante '{dep}'",
     "engine.executor_unavailable": "o run não começou: executor {kind} indisponível. {reason}",
+    "engine.code_missing": (
+        "o arquivo da pipeline não foi encontrado: {path}. "
+        "Se ele mudou de lugar, registre de novo: pipeorc register <caminho novo>"
+    ),
+    "engine.code_missing_start": "o run não começou: {reason}",
     "engine.executor_missing": "o run não começou: o executor '{kind}' não está configurado neste servidor",
     # Executor Docker (Sprint 1)
     "docker.ready": "Docker disponível (servidor {version}, {os}).",
@@ -134,6 +187,9 @@ MESSAGES: dict[str, str] = {
     "cli.server.started_detached": "Servidor iniciado em segundo plano em {url} (PID {pid})",
     "cli.server.stopped": "Servidor parado.",
     "cli.server.no_pid": "Nenhum servidor em segundo plano registrado (sem arquivo de PID).",
+    "cli.server.stale_pid": (
+        "O arquivo de PID era de um servidor que não existe mais: foi apagado, sem encerrar processo algum."
+    ),
     "cli.server.still_running": (
         "Há um servidor respondendo em {url}, mas não foi iniciado com --detach por esta CLI."
     ),
@@ -191,6 +247,15 @@ MESSAGES: dict[str, str] = {
     "cli.schedules.upcoming": "próximos disparos (UTC): {fires}",
     "cli.schedules.enabled": "Agendamento {id} habilitado; próximo disparo (UTC): {next}",
     "cli.schedules.disabled_done": "Agendamento {id} desabilitado.",
+    "cli.delete.yes": "Não pede confirmação.",
+    "cli.delete.confirm": (
+        "Excluir a pipeline '{name}' do servidor, com versões, agendamentos e runs? "
+        "O arquivo .py não é apagado"
+    ),
+    "cli.delete.aborted": "Nada foi excluído.",
+    "cli.delete.done": (
+        "Pipeline '{name}' excluída. O arquivo .py continua no lugar; para voltar, registre de novo."
+    ),
     "cli.schedules.removed": "Agendamento {id} removido.",
     "cli.secrets.help": "Guarda segredos cifrados para usar nas tarefas com ${secret:NOME}.",
     "cli.secrets.value": (

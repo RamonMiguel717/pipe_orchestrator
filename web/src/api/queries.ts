@@ -34,6 +34,9 @@ export const queryKeys = {
   schedulesRoot: ["schedules"] as const,
   schedules: (pipelineId: string) => ["schedules", "list", pipelineId] as const,
   schedulePreview: (cron: string, timezone: string) => ["schedules", "preview", cron, timezone] as const,
+  system: ["system"] as const,
+  maintenance: ["system", "maintenance"] as const,
+  doctor: ["system", "doctor"] as const,
 };
 
 /**
@@ -153,6 +156,45 @@ export function usePatchPipeline(ref: string) {
   });
 }
 
+// ------------------------------------------------------------------ operação (o menu do pipeorc-menu.cmd)
+export function useSystem() {
+  return useQuery({ queryKey: queryKeys.system, queryFn: api.system, refetchInterval: 15_000 });
+}
+
+/** Última operação de manutenção (parar, reiniciar, atualizar), com o registro dela. */
+export function useMaintenance() {
+  return useQuery({ queryKey: queryKeys.maintenance, queryFn: api.maintenance });
+}
+
+/** Diagnóstico sob demanda: leva alguns segundos (confere o Docker), então só roda quando pedido. */
+export function useDoctor() {
+  return useQuery({ queryKey: queryKeys.doctor, queryFn: api.doctor, enabled: false, retry: false, gcTime: Infinity });
+}
+
+export function useDoctorClean() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.doctorClean,
+    onSuccess: () => void queryClient.refetchQueries({ queryKey: queryKeys.doctor }),
+  });
+}
+
+export function useRegisterFile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.registerFile,
+    // versões novas, agendamentos do código e "próximo disparo" mudam com o registro
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pipelines });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.schedulesRoot });
+    },
+  });
+}
+
+export function useSystemAction() {
+  return useMutation({ mutationFn: api.systemAction });
+}
+
 // ------------------------------------------------------------------ agendamentos (S2-01, S2-02)
 export function useSchedules(pipelineId: string) {
   return useQuery({
@@ -205,6 +247,20 @@ export function useUpdateSchedule(pipelineRef: string) {
         replaceSchedule(list, schedule),
       );
       invalidatePipelineSummaries(queryClient, [pipelineRef, schedule.pipeline_id, schedule.pipeline_name]);
+    },
+  });
+}
+
+/** Exclui a pipeline; a lista, os runs e os agendamentos em cache deixam de valer. */
+export function useDeletePipeline(pipelineRef: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.deletePipeline(pipelineRef),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: queryKeys.pipeline(pipelineRef) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pipelines });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.runsRoot });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.schedulesRoot });
     },
   });
 }

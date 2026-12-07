@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from fastapi import Request
@@ -25,6 +26,11 @@ class AppState:
     run_manager: RunManager
     scheduler: Scheduler
     vault: Vault
+    # identifica este processo: a interface sabe que o servidor reiniciou quando o valor muda
+    boot_id: str = ""
+    started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    # encerra o servidor com calma (definido por quem roda o uvicorn); None = este processo não se controla
+    request_shutdown: Callable[[], None] | None = None
 
 
 def get_state(request: Request) -> AppState:

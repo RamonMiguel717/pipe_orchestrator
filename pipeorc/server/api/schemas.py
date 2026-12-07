@@ -28,6 +28,7 @@ class PipelineOut(BaseModel):
     latest_version: int | None
     schedule: str | None = Field(None, description="cron do schedule= da definição (versão atual)")
     params: dict[str, Any] = Field(default_factory=dict)
+    source_path: str | None = Field(None, description="arquivo .py de onde a versão atual foi registrada")
     max_parallel_runs: int = 1
     schedules_enabled: int = 0
     next_fire_at: str | None = Field(None, description="próximo disparo entre os agendamentos habilitados")
@@ -37,10 +38,12 @@ class PipelineOut(BaseModel):
         latest = repo.latest_version(p)
         schedule = None
         params: dict[str, Any] = {}
+        source_path = None
         if latest is not None:
             ir = repo.load_ir(latest)
             schedule = ir.pipeline.schedule.cron if ir.pipeline.schedule else None
             params = ir.pipeline.params
+            source_path = ir.pipeline.source.path
         enabled = [s for s in p.schedules if s.enabled and s.next_fire_at is not None]
         next_fire = min((s.next_fire_at for s in enabled if s.next_fire_at), default=None)
         return cls(
@@ -53,6 +56,7 @@ class PipelineOut(BaseModel):
             latest_version=latest.number if latest else None,
             schedule=schedule,
             params=params,
+            source_path=source_path,
             max_parallel_runs=p.max_parallel_runs,
             schedules_enabled=len(enabled),
             next_fire_at=repo.iso(next_fire),
@@ -185,6 +189,20 @@ class RegisterResult(BaseModel):
     schedule: ScheduleOut | None = Field(None, description="agendamento vindo do schedule= da definição")
 
 
+class RegisterFileIn(BaseModel):
+    path: str = Field(min_length=1, max_length=4096, description="caminho completo de um .py ou de uma pasta")
+
+
+class RegisteredFile(BaseModel):
+    path: str
+    warnings: list[str] = Field(default_factory=list)
+    pipelines: list[RegisterResult]
+
+
+class RegisterFileResult(BaseModel):
+    files: list[RegisteredFile]
+
+
 class RunCreate(BaseModel):
     pipeline: str = Field(description="id ou nome da pipeline")
     version: int | None = None
@@ -297,6 +315,62 @@ class ServerInfo(BaseModel):
     executors: list[ExecutorInfo]
     plugins: list[str] = Field(default_factory=list)
     ir_version: str
+
+
+class UpdateInfo(BaseModel):
+    available: bool
+    reason: str = Field("", description="por que não está disponível")
+    repo: str | None = None
+    ui: bool = Field(False, description="a atualização também refaz a interface (há Node e pasta web)")
+
+
+class MaintenanceOut(BaseModel):
+    action: str
+    state: str = Field(description="running | done | failed")
+    step: str = ""
+    message: str = ""
+    notes: list[str] = Field(default_factory=list)
+    started_at: str | None = None
+    finished_at: str | None = None
+    log: str | None = Field(None, description="fim do registro da operação; só em /system/maintenance")
+
+
+class SystemOut(BaseModel):
+    version: str
+    boot_id: str = Field(description="muda a cada partida do servidor")
+    pid: int
+    started_at: str
+    url: str
+    data_dir: str
+    python: str
+    local_python: str
+    active_runs: int
+    pending_runs: int
+    controllable: bool = Field(description="aceita parar, reiniciar e atualizar pela API")
+    ui_built: bool
+    update: UpdateInfo
+    maintenance: MaintenanceOut | None = None
+
+
+class SystemActionOut(BaseModel):
+    action: str
+    boot_id: str
+
+
+class DoctorRow(BaseModel):
+    name: str
+    status: str = Field(description="ok | warn | error")
+    message: str
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class DoctorOut(BaseModel):
+    rows: list[DoctorRow]
+    orphans: int = Field(0, description="contêineres do pipeorc sem run ativo")
+
+
+class DoctorCleanOut(BaseModel):
+    removed: int
 
 
 def ir_task_summaries(ir: PipelineIR) -> list[TaskSummary]:

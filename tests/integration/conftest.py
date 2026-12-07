@@ -64,6 +64,8 @@ def start_server(home: pathlib.Path, token: str, **overrides: Any) -> tuple[Serv
     app = create_app(settings)
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
     server = uvicorn.Server(config)
+    # como em pipeorc.server.main.serve: é por aqui que /system:stop e /system:restart encerram o servidor
+    app.state.request_shutdown = lambda: setattr(server, "should_exit", True)
     thread = threading.Thread(target=server.run, daemon=True, name="uvicorn-test")
     thread.start()
     base_url = f"http://127.0.0.1:{port}"

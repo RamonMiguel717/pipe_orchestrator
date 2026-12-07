@@ -5,10 +5,24 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 ## [Não lançado]
 
 ### Adicionado
+- Guia do usuário ([docs/07-entrega-final/guia-do-usuario.md](docs/07-entrega-final/guia-do-usuario.md)): como o sistema funciona, tutorial completo da primeira pipeline (escrever, testar sem servidor, registrar, executar, ver o portão do `@test`), como atualizar e incluir pipelines, segredos, parâmetros, agendamentos, investigação de falhas, exclusão de pipelines, problemas comuns e limitações atuais. Cada comando e trecho de código do tutorial foi executado num servidor de teste.
 - `pipeorc-menu.cmd`: menu para testes rápidos no Windows (abrir a interface, registrar e rodar pipelines, diagnóstico, reiniciar, atualizar o pipeorc). Pedido do PO no gate da Sprint 1.
+- Página **Operação** na interface (`/system`): as operações do `pipeorc-menu.cmd` sem sair do navegador. Pedido do PO em 2026-12-07.
+  - Registrar ou atualizar uma pipeline pelo caminho do `.py` ou de uma pasta (`POST /api/v1/pipelines:register-file`); a descoberta continua em subprocesso (ADR-0003), e a lista de pipelines passa a devolver o arquivo de origem (`source_path`).
+  - Rodar uma pipeline e acompanhar, runs recentes e diagnóstico (`GET /api/v1/system/doctor`, `POST /api/v1/system/doctor:clean`).
+  - Reiniciar, atualizar (dependências, pacote e interface) e parar o servidor (`POST /api/v1/system:restart`, `:update`, `:stop`). O servidor encerra a si mesmo de forma limpa; reinício e atualização ficam com um processo separado (`python -m pipeorc.maintenance`), com estado em `maintenance.json` e registro em `maintenance.log`, na pasta de dados.
+  - `GET /api/v1/system` informa versão, pasta de dados, runs em andamento e um identificador que muda a cada inicialização (`boot_id`).
+- Excluir uma pipeline: botão **Excluir pipeline** no detalhe da pipeline (com confirmação) e comando `pipeorc delete <nome>` (pede confirmação; `--yes` pula). Saem versões, agendamentos, runs e as pastas dos runs; o arquivo `.py` não é tocado. Pedido do PO em 2026-12-07.
 
 ### Alterado
+- `pipeorc server stop` pede ao servidor que encerre sozinho (o mesmo pedido do botão Parar) e espera o processo sair; o banco fecha limpo. Só mata o processo se ele não atender, e antes confere que o PID do `server.pid` ainda é do servidor (processo criado antes do arquivo): se o número foi reaproveitado por outro programa, o arquivo é apagado e nada é encerrado. Antes, o comando matava direto a árvore do PID guardado.
 - `.gitattributes` mantém `*.cmd` com CRLF; `.gitignore` ignora os arquivos `.coverage.*` de cada processo.
+
+### Corrigido
+- `DELETE /api/v1/pipelines/<nome>` dava 500 (`FOREIGN KEY constraint failed`) quando a pipeline tinha runs: o banco apagava as versões antes dos runs que apontam para elas. Agora apaga na ordem certa, remove também as pastas dos runs e responde 409 (`pipeline_busy`) enquanto houver run da pipeline na fila ou em execução.
+- Run de uma pipeline cuja pasta ou arquivo mudou de lugar falhava com "erro interno do engine; veja server.log". Agora o run não começa e todos os passos ficam pulados, com "o run não começou: o arquivo da pipeline não foi encontrado: <caminho>. Se ele mudou de lugar, registre de novo". A mesma verificação vale em cada tentativa, para o arquivo que some durante o run.
+- `pipeorc register` no Windows, fora do `pipeorc-menu.cmd`: com acento na descrição, num parâmetro ou na mensagem de erro de tag, o comando terminava em `TypeError: the JSON object must be str ... not NoneType`. A descoberta (`python -m pipeorc.sdk.discovery`) agora escreve stdout e stderr sempre em UTF-8, qualquer que seja a codificação do console. Achado ao adaptar a primeira pipeline de fora do repositório (Painel de Análise de Recorrência).
+- CLI no Windows com a saída redirecionada (`pipeorc register ... > log.txt`, automação): o "✔" das mensagens derrubava o comando com `UnicodeEncodeError` e um registro de várias pipelines ficava pela metade. Símbolos que a codificação do console não tem agora saem como "?".
 
 ## [0.3.0] — Sprint 1: executor Docker (2026-12-06, gate aprovado em 2026-12-06)
 

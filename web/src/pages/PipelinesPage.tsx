@@ -100,7 +100,15 @@ export function PipelinesPage() {
   });
   return (
     <>
-      <PageHeader title={t("pipelines.title")} subtitle={t("pipelines.subtitle")} />
+      <PageHeader
+        title={t("pipelines.title")}
+        subtitle={t("pipelines.subtitle")}
+        actions={
+          <Link to="/system#registrar" className="btn" data-testid="pipelines-register">
+            {t("pipelines.register")}
+          </Link>
+        }
+      />
       {pipelines.isPending ? (
         <Loading />
       ) : pipelines.isError ? (

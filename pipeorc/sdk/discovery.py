@@ -5,6 +5,7 @@ constrói a IR de cada @pipeline e imprime JSON em stdout. Nunca roda dentro do 
 
 Saída (stdout): {"pipelines": [IR...], "warnings": [str...]}
 Códigos de saída: 0 ok | 3 erro de tag (mensagem em stderr) | 4 erro ao importar (traceback em stderr)
+Como subprocesso, stdout e stderr saem sempre em UTF-8, qualquer que seja a codificação do console.
 """
 
 from __future__ import annotations
@@ -112,5 +113,57 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+class DiscoveryError(Exception):
+    """A descoberta em subprocesso falhou; `kind` diz como: "tags", "import" ou "timeout"."""
+
+    def __init__(self, kind: str, detail: str) -> None:
+        super().__init__(detail)
+        self.kind = kind
+        self.detail = detail
+
+
+def python_files(path: pathlib.Path) -> list[pathlib.Path]:
+    """O próprio arquivo ou, numa pasta, os `.py` dela (sem os que começam por `_`)."""
+    if path.is_dir():
+        return sorted(p for p in path.glob("*.py") if not p.name.startswith("_"))
+    return [path]
+
+
+def discover_in_subprocess(path: pathlib.Path, python: str, timeout: float | None = None) -> dict[str, Any]:
+    """Roda este módulo em subprocesso com o interpretador dado. Usada pela CLI e pelo servidor: o código
+    do usuário nunca é importado no processo de quem chama (ADR-0003)."""
+    import subprocess
+
+    # no Windows, sem janela de console quando quem chama é o servidor em segundo plano
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        proc = subprocess.run(
+            [python, "-m", "pipeorc.sdk.discovery", str(path)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            creationflags=flags,
+        )
+    except subprocess.TimeoutExpired:
+        raise DiscoveryError("timeout", f"a importação passou de {timeout:.0f} s") from None
+    if proc.returncode == 3:
+        raise DiscoveryError("tags", proc.stderr.strip())
+    if proc.returncode != 0:
+        raise DiscoveryError("import", proc.stderr.strip()[-2000:])
+    return json.loads(proc.stdout)
+
+
+def _utf8_streams() -> None:
+    """Quem chama lê a saída como UTF-8. No Windows o padrão é a codificação do console (cp1252), e um acento
+    na descrição da pipeline ou na mensagem de erro deixava a saída ilegível para a CLI."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8")
+
+
 if __name__ == "__main__":
+    _utf8_streams()
     raise SystemExit(main())

@@ -28,6 +28,10 @@ Todo documento começa com um cabeçalho de **Status**, **Versão** e **Data**. 
 
 ## Por onde começar
 
+**Para usar o sistema:** [07-entrega-final/guia-do-usuario.md](07-entrega-final/guia-do-usuario.md) — como o pipeorc funciona, tutorial da primeira pipeline, como atualizar e incluir pipelines, agendamentos e problemas comuns.
+
+**Para entender o projeto:**
+
 1. [00-processo/metodologia.md](00-processo/metodologia.md) — o fluxo de trabalho e os ajustes propostos a ele.
 2. [01-planejamento/01-visao-e-escopo.md](01-planejamento/01-visao-e-escopo.md) — o que o sistema é e o que não é.
 3. [01-planejamento/02-blocos-funcionais.md](01-planejamento/02-blocos-funcionais.md) — os blocos gerais e suas responsabilidades (entrega da Etapa 1).

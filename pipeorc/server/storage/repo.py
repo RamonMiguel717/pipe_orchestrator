@@ -234,12 +234,20 @@ def register_pipeline(
     return pipe, version, True
 
 
-def delete_pipeline(session: Session, pipeline: Pipeline) -> None:
+def delete_pipeline(session: Session, pipeline: Pipeline) -> list[str]:
+    """Apaga a pipeline com versões, agendamentos e runs; devolve os ids dos runs apagados.
+
+    Run aponta para PipelineVersion sem relationship, então o SQLAlchemy não sabe que os
+    runs têm de sair antes das versões: o flush intermediário garante essa ordem.
+    """
     runs = session.scalars(select(Run).where(Run.pipeline_id == pipeline.id)).all()
+    run_ids = [r.id for r in runs]
     for r in runs:
         session.delete(r)
+    session.flush()
     session.delete(pipeline)
     session.flush()
+    return run_ids
 
 
 def load_ir(version: PipelineVersion) -> PipelineIR:

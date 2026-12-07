@@ -3,10 +3,13 @@ import { t } from "../i18n";
 import type {
   ApiErrorBody,
   CancelOut,
+  DoctorOut,
+  MaintenanceOut,
   Page,
   PipelineIR,
   PipelineOut,
   PipelinePatch,
+  RegisterFileResult,
   RunCreate,
   RunOut,
   ScheduleCreate,
@@ -14,6 +17,9 @@ import type {
   SchedulePatch,
   SchedulePreview,
   ServerInfo,
+  SystemAction,
+  SystemActionOut,
+  SystemOut,
   VersionOut,
 } from "./types";
 
@@ -136,9 +142,20 @@ export const api = {
     request<ScheduleOut>("/schedules", { method: "POST", body: JSON.stringify(body) }),
   updateSchedule: (id: string, body: SchedulePatch) =>
     request<ScheduleOut>(`/schedules/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deletePipeline: (ref: string) => request<void>(`/pipelines/${encodeURIComponent(ref)}`, { method: "DELETE" }),
   deleteSchedule: (id: string) => request<void>(`/schedules/${encodeURIComponent(id)}`, { method: "DELETE" }),
   previewSchedule: (cron: string, timezone: string, signal?: AbortSignal) =>
     request<SchedulePreview>(`/schedules:preview${query({ cron, timezone })}`, signal ? { signal } : {}),
+  /** Registra as pipelines de um .py (ou pasta) da máquina do servidor, como `pipeorc register`. */
+  registerFile: (path: string) =>
+    request<RegisterFileResult>("/pipelines:register-file", { method: "POST", body: JSON.stringify({ path }) }),
+
+  system: () => request<SystemOut>("/system"),
+  maintenance: () => request<MaintenanceOut | null>("/system/maintenance"),
+  doctor: () => request<DoctorOut>("/system/doctor"),
+  doctorClean: () => request<{ removed: number }>("/system/doctor:clean", { method: "POST" }),
+  systemAction: (action: SystemAction) => request<SystemActionOut>(`/system:${action}`, { method: "POST" }),
+
   getLogs: (runId: string, taskId: string, attempt: number, tail?: number) =>
     request<string>(
       `/runs/${encodeURIComponent(runId)}/tasks/${encodeURIComponent(taskId)}/attempts/${attempt}/logs${query({ tail })}`,

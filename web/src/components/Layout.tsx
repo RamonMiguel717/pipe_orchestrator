@@ -94,6 +94,9 @@ export function Layout() {
             <NavLink to="/runs" className={({ isActive }) => (isActive ? "active" : undefined)}>
               {t("nav.runs")}
             </NavLink>
+            <NavLink to="/system" className={({ isActive }) => (isActive ? "active" : undefined)} data-testid="nav-system">
+              {t("nav.system")}
+            </NavLink>
           </nav>
           <div className="header-right">
             <ExecutorIndicator />
