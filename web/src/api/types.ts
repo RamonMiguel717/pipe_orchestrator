@@ -70,6 +70,45 @@ export interface RegisterResult {
   schedule: ScheduleOut | null;
 }
 
+export interface PortOut {
+  name: string;
+  has_default: boolean;
+}
+
+/** Resposta de `POST /pipelines:validate` (S3-07). */
+export interface ValidateResult {
+  valid: boolean;
+  message: string;
+  blocks: Array<{ task_id: string; ports: PortOut[] }>;
+  current_version: number | null;
+  /** Salvar criaria uma versão nova? */
+  would_change: boolean;
+  diff: VersionDiff | null;
+}
+
+export interface VersionDiffOut {
+  from_version: number;
+  to_version: number;
+  diff: VersionDiff;
+}
+
+export interface TaskSourceOut {
+  task_id: string;
+  source: string | null;
+  path: string | null;
+  /** Linha do arquivo onde a função começa. */
+  line: number | null;
+  error: string | null;
+}
+
+/** Item de `details` nos erros de validação (`ir_invalid`). */
+export interface ValidationDetail {
+  field?: string;
+  message: string;
+  task?: string;
+  line?: number;
+}
+
 export interface RegisteredFile {
   path: string;
   warnings: string[];

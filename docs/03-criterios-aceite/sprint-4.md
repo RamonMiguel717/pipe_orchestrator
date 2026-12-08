@@ -17,6 +17,12 @@ O sistema conta o que acontece (métricas), avisa quando falha (alertas), aceita
 - Sprints 2 e 3 aprovadas.
 - Lista fechada de itens de usabilidade vindos das retrospectivas das Sprints 0–3 (S4-12).
 
+## Itens herdados da Sprint 3 (gate de 2026-12-08)
+
+| Origem | Item | Onde entra |
+|---|---|---|
+| Ressalva do S3-13 | Rodar `tests/e2e/test_builder_flow.py::test_three_blocks_end_to_end_with_load_in_docker` (extract → test → load no Docker pelo construtor) e o `check` completo com o Docker funcionando; corrigir o que aparecer | Início da sprint, assim que o Docker Desktop voltar a responder |
+
 ## Critérios
 
 ### Observabilidade e alertas (B10)

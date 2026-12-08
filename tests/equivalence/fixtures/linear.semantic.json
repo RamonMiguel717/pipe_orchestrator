@@ -1,0 +1,54 @@
+{
+  "ir_version": "0.1",
+  "pipeline": {
+    "description": "Lê os pedidos, soma com a taxa e grava o total.",
+    "name": "linear",
+    "params": {},
+    "schedule": null,
+    "version": null
+  },
+  "tasks": [
+    {
+      "after": [],
+      "executor": {
+        "kind": "local"
+      },
+      "id": "gravar",
+      "inputs": {
+        "total": "somar"
+      },
+      "params": {},
+      "retries": 0,
+      "timeout_s": 60,
+      "type": "load"
+    },
+    {
+      "after": [],
+      "executor": {
+        "kind": "local"
+      },
+      "id": "ler_pedidos",
+      "inputs": {},
+      "params": {},
+      "retries": 1,
+      "timeout_s": null,
+      "type": "extract"
+    },
+    {
+      "after": [],
+      "executor": {
+        "kind": "local"
+      },
+      "id": "somar",
+      "inputs": {
+        "pedidos": "ler_pedidos"
+      },
+      "params": {
+        "taxa": 0.2
+      },
+      "retries": 0,
+      "timeout_s": null,
+      "type": "transform"
+    }
+  ]
+}

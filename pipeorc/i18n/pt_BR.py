@@ -49,6 +49,11 @@ MESSAGES: dict[str, str] = {
         "Já existe uma pipeline '{name}' criada no construtor. Escolha outro nome ou exclua a pipeline antes."
     ),
     "api.validate.ok": "Pipeline válida.",
+    "api.code.container": "Bloco de contêiner: não tem código Python.",
+    "api.code.missing": "O arquivo {path} não existe mais (a pasta foi movida, renomeada ou apagada).",
+    "api.code.too_big": "O arquivo {path} é grande demais para mostrar.",
+    "api.code.unreadable": "Não foi possível ler {path}: {reason}",
+    "api.code.no_function": "A função {name} não está mais no arquivo.",
     "api.pipeline.delete_busy": (
         "A pipeline '{name}' tem {count} run(s) na fila ou em execução. "
         "Cancele ou espere terminar antes de excluir."

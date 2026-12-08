@@ -104,9 +104,14 @@ export function PipelinesPage() {
         title={t("pipelines.title")}
         subtitle={t("pipelines.subtitle")}
         actions={
-          <Link to="/system#registrar" className="btn" data-testid="pipelines-register">
-            {t("pipelines.register")}
-          </Link>
+          <>
+            <Link to="/builder/new" className="btn btn-primary" data-testid="pipelines-new">
+              {t("pipelines.new")}
+            </Link>
+            <Link to="/system#registrar" className="btn" data-testid="pipelines-register">
+              {t("pipelines.register")}
+            </Link>
+          </>
         }
       />
       {pipelines.isPending ? (

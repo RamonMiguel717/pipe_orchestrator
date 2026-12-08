@@ -2,12 +2,13 @@ import { Background, Controls, MarkerType, ReactFlow, type Edge, type Node } fro
 import "@xyflow/react/dist/style.css";
 import { useMemo } from "react";
 import type { PipelineIR } from "../api/types";
-import { t } from "../i18n";
+import { edgeAriaLabel, flowAriaLabels } from "./flowAria";
 import { GraphLegend } from "./GraphLegend";
 import { graphHeight, layoutGraph } from "./layout";
 import { TaskNode } from "./TaskNode";
 import { irToGraph } from "./transform";
 
+const ARIA = flowAriaLabels();
 const nodeTypes = { task: TaskNode };
 
 interface Props {
@@ -25,6 +26,7 @@ export default function PipelineGraph({ ir, height }: Props) {
       ...edge,
       type: "default",
       focusable: false,
+      ariaLabel: edgeAriaLabel(edge.data.kind, edge.source, edge.target, edge.data.param),
       markerEnd: { type: MarkerType.ArrowClosed, color: edge.style.stroke, width: 18, height: 18 },
       labelStyle: { fontSize: 11, fill: "#334155", fontWeight: 500 },
       labelBgStyle: { fill: "#ffffff", fillOpacity: 0.95 },
@@ -52,12 +54,13 @@ export default function PipelineGraph({ ir, height }: Props) {
           zoomOnScroll={false}
           preventScrolling={false}
           zoomOnDoubleClick={false}
+          ariaLabelConfig={ARIA}
           minZoom={0.25}
           maxZoom={1.6}
           nodeOrigin={[0, 0]}
         >
           <Background gap={18} size={1} color="#e2e8f0" />
-          <Controls showInteractive={false} fitViewOptions={{ padding: 0.18, maxZoom: 1 }} aria-label={t("graph.fit")} />
+          <Controls showInteractive={false} fitViewOptions={{ padding: 0.18, maxZoom: 1 }} />
         </ReactFlow>
       </div>
       <GraphLegend />

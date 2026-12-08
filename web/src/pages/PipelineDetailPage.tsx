@@ -118,6 +118,11 @@ export function PipelineDetailPage() {
         actions={
           <>
             <RunButton pipeline={p.name} />
+            {p.latest_version != null && (
+              <Link to={`/builder/${encodeURIComponent(p.name)}`} className="btn" data-testid="pipeline-open-builder">
+                {p.source_kind === "builder" ? t("pipeline.openBuilder") : t("pipeline.viewBlocks")}
+              </Link>
+            )}
             <DeletePipelineButton name={p.name} pipelineRef={ref} />
           </>
         }

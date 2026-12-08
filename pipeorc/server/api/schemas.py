@@ -180,6 +180,28 @@ class VersionDiff(BaseModel):
     changed: list[str]
 
 
+class VersionDiffOut(BaseModel):
+    """Diferença entre duas versões de uma pipeline (S3-08)."""
+
+    from_version: int
+    to_version: int
+    diff: VersionDiff
+
+
+class TaskSourceOut(BaseModel):
+    task_id: str
+    source: str | None = None
+    path: str | None = None
+    line: int | None = Field(None, description="linha do arquivo onde a função começa")
+    error: str | None = None
+
+
+class VersionCodeOut(BaseModel):
+    """Código de cada tarefa de uma versão, para mostrar em modo leitura (S3-10)."""
+
+    tasks: list[TaskSourceOut]
+
+
 class RegisterResult(BaseModel):
     pipeline: PipelineOut
     version: VersionOut

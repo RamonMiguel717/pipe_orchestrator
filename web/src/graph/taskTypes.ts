@@ -12,7 +12,7 @@ export interface TaskTypeStyle {
 /** Cor por tipo de passo — única fonte usada pelos nós do grafo e pela legenda. */
 export const TASK_TYPE_STYLES: Record<ActionType, TaskTypeStyle> = {
   step: { accent: "#6b7280", tint: "#f3f4f6", text: "#374151" }, // gray
-  test: { accent: "#d97706", tint: "#fef3c7", text: "#92400e" }, // amber
+  test: { accent: "#b45309", tint: "#fef3c7", text: "#92400e" }, // amber 700: o 600 ficava abaixo de 3:1 (S3-14)
   extract: { accent: "#2563eb", tint: "#dbeafe", text: "#1e40af" }, // blue
   transform: { accent: "#7c3aed", tint: "#ede9fe", text: "#5b21b6" }, // violet
   load: { accent: "#16a34a", tint: "#dcfce7", text: "#166534" }, // green

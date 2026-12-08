@@ -1,0 +1,104 @@
+{
+  "ir_version": "0.1",
+  "pipeline": {
+    "description": "O teste é portão para o resto; o aviso espera a publicação e o arquivo.",
+    "name": "portao_wait_for",
+    "params": {},
+    "schedule": null,
+    "version": null
+  },
+  "tasks": [
+    {
+      "after": [
+        "publicar"
+      ],
+      "executor": {
+        "env": {},
+        "image": "alpine:3.20",
+        "kind": "docker"
+      },
+      "id": "arquivar",
+      "inputs": {},
+      "params": {
+        "command": "echo \"olá do contêiner\""
+      },
+      "retries": 0,
+      "timeout_s": null,
+      "type": "container"
+    },
+    {
+      "after": [
+        "arquivar"
+      ],
+      "executor": {
+        "kind": "local"
+      },
+      "id": "avisar",
+      "inputs": {},
+      "params": {},
+      "retries": 0,
+      "timeout_s": null,
+      "type": "notify"
+    },
+    {
+      "after": [],
+      "executor": {
+        "kind": "local"
+      },
+      "id": "conferir",
+      "inputs": {
+        "linhas": "ler_arquivo"
+      },
+      "params": {},
+      "retries": 0,
+      "timeout_s": null,
+      "type": "test"
+    },
+    {
+      "after": [],
+      "executor": {
+        "kind": "local"
+      },
+      "id": "ler_arquivo",
+      "inputs": {},
+      "params": {},
+      "retries": 0,
+      "timeout_s": null,
+      "type": "extract"
+    },
+    {
+      "after": [
+        "conferir"
+      ],
+      "executor": {
+        "kind": "local"
+      },
+      "id": "ordenar",
+      "inputs": {
+        "linhas": "ler_arquivo"
+      },
+      "params": {},
+      "retries": 2,
+      "timeout_s": null,
+      "type": "step"
+    },
+    {
+      "after": [],
+      "executor": {
+        "env": {
+          "MODO": "teste"
+        },
+        "image": "python:3.12-slim",
+        "kind": "docker"
+      },
+      "id": "publicar",
+      "inputs": {
+        "ordenadas": "ordenar"
+      },
+      "params": {},
+      "retries": 0,
+      "timeout_s": null,
+      "type": "load"
+    }
+  ]
+}

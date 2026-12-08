@@ -1,0 +1,98 @@
+{
+  "ir_version": "0.1",
+  "pipeline": {
+    "description": "Um número vira três listas em paralelo, que são juntadas e salvas.",
+    "name": "fan_out_in",
+    "params": {},
+    "schedule": {
+      "cron": "30 7 * * 1-5"
+    },
+    "version": null
+  },
+  "tasks": [
+    {
+      "after": [],
+      "executor": {
+        "kind": "local"
+      },
+      "id": "impares",
+      "inputs": {
+        "numeros": "origem"
+      },
+      "params": {},
+      "retries": 0,
+      "timeout_s": null,
+      "type": "transform"
+    },
+    {
+      "after": [],
+      "executor": {
+        "kind": "local"
+      },
+      "id": "juntar",
+      "inputs": {
+        "impares": "impares",
+        "pares": "pares",
+        "quadrados": "quadrados"
+      },
+      "params": {},
+      "retries": 0,
+      "timeout_s": null,
+      "type": "step"
+    },
+    {
+      "after": [],
+      "executor": {
+        "kind": "local"
+      },
+      "id": "origem",
+      "inputs": {},
+      "params": {},
+      "retries": 0,
+      "timeout_s": null,
+      "type": "extract"
+    },
+    {
+      "after": [],
+      "executor": {
+        "kind": "local"
+      },
+      "id": "pares",
+      "inputs": {
+        "numeros": "origem"
+      },
+      "params": {},
+      "retries": 0,
+      "timeout_s": null,
+      "type": "transform"
+    },
+    {
+      "after": [],
+      "executor": {
+        "kind": "local"
+      },
+      "id": "quadrados",
+      "inputs": {
+        "numeros": "origem"
+      },
+      "params": {},
+      "retries": 0,
+      "timeout_s": null,
+      "type": "transform"
+    },
+    {
+      "after": [],
+      "executor": {
+        "kind": "local"
+      },
+      "id": "salvar",
+      "inputs": {
+        "resumo": "juntar"
+      },
+      "params": {},
+      "retries": 0,
+      "timeout_s": null,
+      "type": "load"
+    }
+  ]
+}

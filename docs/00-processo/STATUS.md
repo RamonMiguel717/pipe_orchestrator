@@ -1,6 +1,6 @@
 # STATUS — acompanhamento do projeto
 
-Atualizado em: **2026-12-07**
+Atualizado em: **2026-12-08**
 
 ## Visão geral
 
@@ -13,7 +13,7 @@ Atualizado em: **2026-12-07**
 | 4–6. Sprint 0 — esqueleto andante | [critérios + evidências](../03-criterios-aceite/sprint-0.md), [nota de implementação](../04-desenvolvimento/sprint-0.md), [relatório de testes](../05-testes/sprint-0.md), [retrospectiva](../06-refinamento/sprint-0.md), [CHANGELOG](../../CHANGELOG.md) | `Aprovado` | **Gate da Sprint 0 aprovado em 2026-11-25**; código commitado no branch `sprint-0` (DoD F7) |
 | 4–6. Sprint 2 — agendamento, confiabilidade e segredos | [critérios + evidências](../03-criterios-aceite/sprint-2.md), [nota de implementação](../04-desenvolvimento/sprint-2.md), [relatório de testes](../05-testes/sprint-2.md), [retrospectiva](../06-refinamento/sprint-2.md), [CHANGELOG](../../CHANGELOG.md) | `Aprovado` | Gate da Sprint 2 aprovado em 2026-11-30; código commitado no branch `sprint-2` (DoD F7); antecipada pelo PO em 2026-11-25 |
 | 4–6. Sprint 1 — executor Docker | [critérios + evidências](../03-criterios-aceite/sprint-1.md), [nota de implementação](../04-desenvolvimento/sprint-1.md), [relatório de testes](../05-testes/sprint-1.md), [retrospectiva](../06-refinamento/sprint-1.md), [CHANGELOG](../../CHANGELOG.md) | `Aprovado` | Gate da Sprint 1 aprovado em 2026-12-06; código commitado no branch `sprint-1` e enviado ao GitHub a pedido do PO (DoD F7); escolhida pelo PO antes da Sprint 3; herdou S0-31, S2-12, D-3, D-6 e D-8 |
-| 4–6. Sprint 3 — construtor de blocos | [critérios e DoR](../03-criterios-aceite/sprint-3.md) | `Em andamento` | Iniciada pelo PO em 2026-12-07 ("plano completo, na ordem"); DoR aprovado no mesmo dia (DoR-1 a DoR-11 e modelos de código); branch `sprint-3` a partir de `fora-de-sprint-2026-12-07` |
+| 4–6. Sprint 3 — construtor de blocos | [critérios + evidências](../03-criterios-aceite/sprint-3.md), [nota de implementação](../04-desenvolvimento/sprint-3.md), [relatório de testes](../05-testes/sprint-3.md), [CHANGELOG](../../CHANGELOG.md), [Guia do usuário](../07-entrega-final/guia-do-usuario.md) (seção do construtor), [retrospectiva](../06-refinamento/sprint-3.md) | `Aprovado` | **Gate da Sprint 3 aprovado com ressalva em 2026-12-08** (S3-13: variante Docker não rodou, Docker Desktop travado; vai para a Sprint 4); branch `sprint-3` a partir de `fora-de-sprint-2026-12-07`; versão 0.4.0 |
 | 4–6. Sprints 4 e 5 | — | Não iniciadas | — |
 | 7. Entrega final | — | Não iniciada | — |
 
@@ -48,6 +48,19 @@ Atualizado em: **2026-12-07**
 | Testes da interface | 62 passaram (8 arquivos) |
 | Defeitos achados e corrigidos | 8 (C-6 a C-13 na nota de implementação); 2 deles (C-11 e C-12) só pela demonstração e pela inspeção visual |
 | Versão | 0.3.0 |
+
+## Sprint 3 em números (gate aprovado com ressalva em 2026-12-08)
+
+| Item | Valor |
+|---|---|
+| Critérios | 14: 13 `Aceito`, 1 `Ressalva` (S3-13, variante Docker levada para a Sprint 4) |
+| Versão | 0.4.0 |
+| Herdados | P-1, D-9, D-11, D-16, D-17 e D-22 feitos |
+| Testes Python | 367 passaram e 34 pulados (168 unitários, 127 integração, 6 equivalência, 75 de navegador, 25 em `tests/docker`); 33 pulados pedem Docker |
+| Testes da interface | 114 passaram (13 arquivos) |
+| Cobertura | 93 % no total; todos os pisos da DoD atendidos |
+| Defeitos achados e corrigidos | 11 (C-14 a C-24): 2 vindos da Sprint 0 (rótulos em inglês e contraste do tipo `test`), 1 só pela demonstração (blocos ilegíveis em pipelines longas) |
+| Interface | JS principal 334 kB (102 kB gzip); Monaco 2,8 MB (736 kB gzip) carregado só no construtor |
 
 ## Spikes (P2)
 

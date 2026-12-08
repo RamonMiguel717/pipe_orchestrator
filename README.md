@@ -19,7 +19,8 @@ Duas portas de entrada para definir uma pipeline, que convergem para a mesma def
 | 4–6. Sprint 0 (esqueleto andante) | **Aprovada** (gate em 2026-11-25) |
 | 4–6. Sprint 2 (agendamento, confiabilidade e segredos) | **Aprovada** (gate em 2026-11-30); versão 0.2.0 |
 | 4–6. Sprint 1 (executor Docker) | **Aprovada** (gate em 2026-12-06); versão 0.3.0 |
-| Sprints 3 a 5, Entrega final | Não iniciadas |
+| 4–6. Sprint 3 (construtor de blocos) | **Aprovada com ressalva** (gate em 2026-12-08; variante Docker do fluxo de ponta a ponta vai para a Sprint 4); versão 0.4.0 |
+| Sprints 4 e 5, Entrega final | Não iniciadas |
 
 Acompanhamento detalhado em [docs/00-processo/STATUS.md](docs/00-processo/STATUS.md).
 

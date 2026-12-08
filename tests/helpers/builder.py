@@ -102,3 +102,86 @@ def build_etl_vendas_by_blocks() -> PipelineIR:
     )
     b.add_block("notificar", "notify", "def notificar():\n    pass\n", after=["carregar"])
     return b.to_ir()
+
+
+# ----------------------------------------------------------------- S3-12: pipelines de referência
+# As mesmas de tests/equivalence/fixtures/*.py, montadas bloco a bloco como no construtor. A interface
+# faz o mesmo em web/tests/builderEquivalence.test.ts (com as ações do construtor de verdade).
+
+
+def build_linear_by_blocks() -> PipelineIR:
+    b = PipelineBuilder("linear", description="Lê os pedidos, soma com a taxa e grava o total.")
+    b.add_block("ler_pedidos", "extract", "def ler_pedidos():\n    return []\n", retries=1)
+    b.add_block(
+        "somar",
+        "transform",
+        "def somar(pedidos, taxa=0.1):\n    return 0\n",
+        inputs={"pedidos": "ler_pedidos"},
+        params={"taxa": 0.2},
+    )
+    b.add_block(
+        "gravar", "load", "def gravar(total):\n    return total\n", inputs={"total": "somar"}, timeout_s=60
+    )
+    return b.to_ir()
+
+
+def build_fan_out_in_by_blocks() -> PipelineIR:
+    b = PipelineBuilder(
+        "fan_out_in",
+        description="Um número vira três listas em paralelo, que são juntadas e salvas.",
+        schedule="30 7 * * 1-5",
+    )
+    b.add_block("origem", "extract", "def origem():\n    return []\n")
+    for name in ("pares", "impares", "quadrados"):
+        b.add_block(
+            name, "transform", f"def {name}(numeros):\n    return numeros\n", inputs={"numeros": "origem"}
+        )
+    b.add_block(
+        "juntar",
+        "step",
+        "def juntar(pares, impares, quadrados):\n    return {}\n",
+        inputs={"pares": "pares", "impares": "impares", "quadrados": "quadrados"},
+    )
+    b.add_block(
+        "salvar",
+        "load",
+        "def salvar(resumo, destino='resumo.json'):\n    return destino\n",
+        inputs={"resumo": "juntar"},
+    )
+    return b.to_ir()
+
+
+def build_portao_wait_for_by_blocks() -> PipelineIR:
+    b = PipelineBuilder(
+        "portao_wait_for",
+        description="O teste é portão para o resto; o aviso espera a publicação e o arquivo.",
+    )
+    b.add_block("ler_arquivo", "extract", "def ler_arquivo():\n    return []\n")
+    b.add_block(
+        "conferir", "test", "def conferir(linhas):\n    assert linhas\n", inputs={"linhas": "ler_arquivo"}
+    )
+    # portão (DoR-5): ordenar espera conferir; nos demais a ordem já vem pelos dados ou pelo wait_for
+    b.add_block(
+        "ordenar",
+        "step",
+        "def ordenar(linhas):\n    return linhas\n",
+        inputs={"linhas": "ler_arquivo"},
+        after=["conferir"],
+        retries=2,
+    )
+    b.add_block(
+        "publicar",
+        "load",
+        "def publicar(ordenadas):\n    return 0\n",
+        inputs={"ordenadas": "ordenar"},
+        executor={"kind": "docker", "image": "python:3.12-slim", "env": {"MODO": "teste"}},
+    )
+    b.add_block(
+        "arquivar",
+        "container",
+        after=["publicar"],
+        executor={"kind": "docker", "image": "alpine:3.20", "env": {}},
+        params={"command": 'echo "olá do contêiner"'},
+    )
+    b.add_block("avisar", "notify", "def avisar(canal='email'):\n    print(canal)\n", after=["arquivar"])
+    return b.to_ir()

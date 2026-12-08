@@ -237,7 +237,7 @@ describe("layout de grafos largos (D-9) e altura do quadro (D-16)", () => {
       if (chosen < plain) improved += 1;
     }
     expect(improved).toBeGreaterThan(0);
-  });
+  }, 30_000); // 40 desenhos completos: ~2 s sozinho, bem mais com os outros arquivos rodando em paralelo
 
   it("sizes the canvas to the drawing, within limits", () => {
     expect(graphHeight(layoutGraph(irToGraph(etl)))).toBeLessThan(520);

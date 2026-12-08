@@ -10,6 +10,7 @@ import type {
   PipelineOut,
   PipelinePatch,
   RegisterFileResult,
+  RegisterResult,
   RunCreate,
   RunOut,
   ScheduleCreate,
@@ -20,6 +21,9 @@ import type {
   SystemAction,
   SystemActionOut,
   SystemOut,
+  TaskSourceOut,
+  ValidateResult,
+  VersionDiffOut,
   VersionOut,
 } from "./types";
 
@@ -122,6 +126,15 @@ export const api = {
   listVersions: (ref: string) => request<VersionOut[]>(`/pipelines/${encodeURIComponent(ref)}/versions`),
   getVersion: (ref: string, number: number) =>
     request<PipelineIR>(`/pipelines/${encodeURIComponent(ref)}/versions/${number}`),
+  /** Código de cada tarefa da versão (inline ou recortado do .py), para leitura (S3-10). */
+  getVersionCode: (ref: string, number: number) =>
+    request<{ tasks: TaskSourceOut[] }>(`/pipelines/${encodeURIComponent(ref)}/versions/${number}/code`),
+  /** Blocos adicionados, removidos e alterados entre duas versões (S3-08). */
+  diffVersions: (ref: string, from: number, to: number) =>
+    request<VersionDiffOut>(`/pipelines/${encodeURIComponent(ref)}/diff${query({ from, to })}`),
+  /** A IR em YAML (texto) ou JSON (objeto), como `pipeorc export`. */
+  exportPipeline: (ref: string, format: "yaml" | "json", version?: number) =>
+    request<string | PipelineIR>(`/pipelines/${encodeURIComponent(ref)}/export${query({ format, version })}`),
 
   createRun: (body: RunCreate) => request<RunOut>("/runs", { method: "POST", body: JSON.stringify(body) }),
   listRuns: (params: {
@@ -149,6 +162,16 @@ export const api = {
   /** Registra as pipelines de um .py (ou pasta) da máquina do servidor, como `pipeorc register`. */
   registerFile: (path: string) =>
     request<RegisterFileResult>("/pipelines:register-file", { method: "POST", body: JSON.stringify({ path }) }),
+  /** Registra uma IR (o construtor salva por aqui, o mesmo endpoint das tags: S3-08). */
+  registerIr: (ir: PipelineIR) =>
+    request<RegisterResult>("/pipelines:register", { method: "POST", body: JSON.stringify(ir) }),
+  /** Valida uma IR sem salvar (S3-07). */
+  validateIr: (ir: PipelineIR, signal?: AbortSignal) =>
+    request<ValidateResult>("/pipelines:validate", {
+      method: "POST",
+      body: JSON.stringify(ir),
+      ...(signal ? { signal } : {}),
+    }),
 
   system: () => request<SystemOut>("/system"),
   maintenance: () => request<MaintenanceOut | null>("/system/maintenance"),

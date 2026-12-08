@@ -11,7 +11,9 @@ export default defineConfig({
     emptyOutDir: true,
     assetsDir: "assets",
     sourcemap: false,
-    chunkSizeWarningLimit: 900,
+    // o Monaco (DoR-1 da Sprint 3) é um pedaço só de ~2,9 MB, baixado apenas quando o editor de
+    // código do construtor abre; os demais pedaços continuam bem abaixo disso
+    chunkSizeWarningLimit: 3000,
   },
   server: {
     port: 5173,

@@ -3,9 +3,9 @@
 | Campo | Valor |
 |---|---|
 | Status | `Em validação` — entregue para leitura do Product Owner |
-| Versão | 0.2 |
+| Versão | 0.3 |
 | Data | 2026-12-07 |
-| Vale para | pipeorc 0.3.0, no Windows (confira com `pipeorc --version`) |
+| Vale para | pipeorc 0.4.0, no Windows (confira com `pipeorc --version`) |
 
 Este guia é para quem vai **usar** o pipeorc: escrever uma pipeline, colocá-la no sistema, rodar, acompanhar e atualizar. Quem vai mexer no código do próprio pipeorc encontra o resto no [README](../../README.md).
 
@@ -16,7 +16,7 @@ Este guia é para quem vai **usar** o pipeorc: escrever uma pipeline, colocá-la
 3. [Ligar o servidor e abrir a interface](#3-ligar-o-servidor-e-abrir-a-interface)
 4. [Tutorial: sua primeira pipeline](#4-tutorial-sua-primeira-pipeline)
 5. [Atualizar uma pipeline](#5-atualizar-uma-pipeline)
-6. [Incluir mais pipelines](#6-incluir-mais-pipelines)
+6. [Incluir mais pipelines](#6-incluir-mais-pipelines) (inclui o construtor de blocos)
 7. [Referência: como escrever uma pipeline](#7-referência-como-escrever-uma-pipeline)
 8. [Agendamentos](#8-agendamentos)
 9. [Acompanhar, investigar e limpar runs](#9-acompanhar-investigar-e-limpar-runs)
@@ -430,6 +430,25 @@ pipeorc register C:\projetos\vendas
 
 Para adaptar um projeto Python que **já existe** (um script, um ETL, um gerador de relatório), escreva um arquivo de entrada na raiz do projeto, como o `vendas_diarias.py`, cujos passos chamam as funções que o projeto já tem. Não reescreva a lógica do projeto.
 
+### Montar uma pipeline no construtor (sem arquivo)
+
+Para pipelines curtas dá para montar tudo na interface, sem escrever um `.py`. Na lista de pipelines, clique em **Nova pipeline**.
+
+1. **Nome, descrição e agendamento.** O nome segue a mesma regra das tags (letras, números e `_`) e não muda depois do primeiro salvamento. O agendamento é opcional e usa o mesmo cron da seção 8.
+2. **Blocos.** Clique num tipo da faixa **Blocos**, acima do desenho (ou use Enter): extração, teste, transformação, carga, notificação, passo ou contêiner. O bloco chega com um código inicial. O nome do bloco é o nome da função; renomear o bloco muda a linha `def` e as ligações juntos. Ramificação e espera aparecem com o aviso "semântica na Sprint 4" e ainda não mudam o fluxo.
+3. **Código.** O editor fica abaixo do desenho. Cada parâmetro da função vira uma **entrada** do bloco; o que ela devolve é a saída. Parâmetro com valor padrão pode ficar sem ligação; `*args` e `**kwargs` não são aceitos. Erro de sintaxe aparece sublinhado na linha e na lista de problemas.
+4. **Ligações de dados.** Arraste a bolinha de saída de um bloco até uma entrada de outro. Sem mouse, faça o mesmo em **Propriedades**: em cada parâmetro, escolha "saída do bloco …", um **valor** fixo (número, `true`/`false`, lista ou objeto em JSON; o resto vira texto; segredo como `${secret:NOME}`) ou o valor padrão da função. Uma ligação que formaria um ciclo é recusada.
+5. **Ordem sem dados.** Em **Esperar por**, escolha um bloco que precisa terminar antes, sem passar dados (é o `wait_for` das tags; aparece tracejado). Um bloco adicionado depois de um **teste** já sai esperando por ele, como o portão da seção 4.8, com o selo "portão". Para desligar o portão de um bloco, remova o teste da lista dele.
+6. **Onde roda e tentativas.** Em Propriedades: tentativas extras, limite de tempo, e **Local** (o Python do servidor, o padrão) ou **Docker** com imagem e variáveis de ambiente. O bloco de contêiner tem só imagem e comando.
+7. **Salvar.** O painel **Antes de salvar** lista o que impede salvar, cada item apontando o bloco; o servidor confere a pipeline enquanto você edita. Salve com o botão ou Ctrl+S. Cada salvamento com mudança cria uma **versão nova**; sem mudança, nada é criado. Desfazer e refazer: Ctrl+Z e Ctrl+Y (até 50 passos). Sair da tela com mudanças não salvas pede confirmação.
+8. **Executar.** Depois de salvar, **Executar** roda a versão salva e mostra o run na mesma tela: cada bloco muda de cor conforme o estado. Clique num bloco para ver o log dele.
+9. **Pipelines longas.** O desenho não encolhe os blocos até ficarem ilegíveis: quando não cabe, ele mostra o bloco em que você está trabalhando e avisa para arrastar o fundo para ver o resto. O botão de enquadrar, no canto do desenho, mostra tudo de uma vez.
+10. **Versões e exportação.** O quadro **Versões** compara duas versões quaisquer (blocos adicionados, removidos e alterados). **Exportar IR/YAML** mostra a definição salva para copiar ou baixar.
+
+Pipelines vindas de código aparecem do mesmo jeito em **Ver como blocos**, no detalhe da pipeline, mas só para leitura: o código mostrado é o do arquivo, e para mudar é preciso editar o `.py` e registrar de novo.
+
+Limites: 64 KB de código por bloco e 100 blocos por pipeline. Um nome usado por uma pipeline de código não pode ser usado no construtor, e o contrário também vale: o servidor responde "Já existe uma pipeline … Escolha outro nome ou exclua a pipeline antes". As bibliotecas disponíveis num bloco Local são as do Python do servidor; para outras, rode o bloco em Docker com uma imagem que as tenha.
+
 ---
 
 ## 7. Referência: como escrever uma pipeline
@@ -657,9 +676,10 @@ Depois rode sem `--dry-run`. `--keep N` mantém os N runs mais recentes de cada 
 
 ## 11. O que ainda não existe
 
-O pipeorc está em desenvolvimento (versão 0.3.0). Hoje:
+O pipeorc está em desenvolvimento (versão 0.4.0). Hoje:
 
-- **O construtor de blocos** (montar pipelines pela interface, sem escrever arquivo) está planejado para uma próxima etapa. Hoje, toda pipeline nasce de um arquivo `.py`.
+- **Ramificação e espera no construtor** aparecem na paleta, mas ainda não mudam o fluxo (Sprint 4).
+- **Pipeline do construtor não vira arquivo `.py`.** A exportação dá a IR em YAML ou JSON, não o código com tags.
 - **Parâmetros e segredos não são editados pela interface.** Use `pipeorc run ... -p` e `pipeorc secrets`.
 - **Um só Python para todas as pipelines.** Projetos com bibliotecas em versões incompatíveis entre si não convivem; nesse caso, rode o passo em Docker (`docker="imagem"`).
 

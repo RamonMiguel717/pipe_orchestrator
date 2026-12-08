@@ -1,5 +1,21 @@
 import dagre from "@dagrejs/dagre";
-import { NODE_HEIGHT, NODE_WIDTH, type Graph, type GraphNode } from "./transform";
+import { NODE_HEIGHT, NODE_WIDTH } from "./transform";
+
+/** O que o layout usa de um nó e de uma aresta (serve ao grafo de leitura e ao construtor). */
+export interface LayoutNode {
+  id: string;
+  position: { x: number; y: number };
+  width?: number;
+  height?: number;
+}
+export interface LayoutEdge {
+  source: string;
+  target: string;
+}
+export interface LayoutGraph<N extends LayoutNode = LayoutNode, E extends LayoutEdge = LayoutEdge> {
+  nodes: N[];
+  edges: E[];
+}
 
 export interface LayoutOptions {
   direction?: "LR" | "TB";
@@ -29,10 +45,13 @@ const GRAPH_PADDING = 96; // folga para os controles de zoom e a margem do fitVi
  * entrada e do método de ranqueamento. Em grafos largos, algumas combinações cruzam menos arestas que
  * outras; o desenho escolhido é o de menos cruzamentos (empate: o primeiro, que é o arranjo de sempre).
  */
-export function layoutGraph(graph: Graph, options: LayoutOptions = {}): Graph {
+export function layoutGraph<N extends LayoutNode, E extends LayoutEdge>(
+  graph: LayoutGraph<N, E>,
+  options: LayoutOptions = {},
+): LayoutGraph<N, E> {
   if (graph.nodes.length === 0) return graph;
   const orders = [graph.nodes, [...graph.nodes].reverse()];
-  let best: { nodes: GraphNode[]; crossings: number } | null = null;
+  let best: { nodes: N[]; crossings: number } | null = null;
   for (const ranker of RANKERS) {
     for (const order of orders) {
       const nodes = runDagre(graph, order, ranker, options);
@@ -45,12 +64,12 @@ export function layoutGraph(graph: Graph, options: LayoutOptions = {}): Graph {
 }
 
 /** Um arranjo só (exportado para os testes compararem com o escolhido). */
-export function runDagre(
-  graph: Graph,
-  order: GraphNode[],
+export function runDagre<N extends LayoutNode>(
+  graph: LayoutGraph<N>,
+  order: N[],
   ranker: Ranker,
   options: LayoutOptions = {},
-): GraphNode[] {
+): N[] {
   const { direction = "LR", nodeSep = 36, rankSep = 90 } = options;
   const g = new dagre.graphlib.Graph();
   g.setGraph({ rankdir: direction, nodesep: nodeSep, ranksep: rankSep, marginx: MARGIN, marginy: MARGIN, ranker });
@@ -85,7 +104,7 @@ export function runDagre(
 
 type Point = { x: number; y: number };
 
-function segments(graph: Graph): Array<{ source: string; target: string; a: Point; b: Point }> {
+function segments(graph: LayoutGraph): Array<{ source: string; target: string; a: Point; b: Point }> {
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const out: Array<{ source: string; target: string; a: Point; b: Point }> = [];
   for (const edge of graph.edges) {
@@ -114,7 +133,7 @@ function orientation(p: Point, q: Point, r: Point): number {
  * Quantos pares de arestas se cruzam, tratando cada aresta como o segmento da saída (lado direito) de um
  * cartão até a entrada (lado esquerdo) do outro. Arestas que dividem um cartão não contam.
  */
-export function countCrossings(graph: Graph): number {
+export function countCrossings(graph: LayoutGraph): number {
   const segs = segments(graph);
   let total = 0;
   for (let i = 0; i < segs.length; i++) {
@@ -135,7 +154,7 @@ export function countCrossings(graph: Graph): number {
 }
 
 /** Altura do quadro para um desenho já posicionado (D-16). */
-export function graphHeight(graph: Graph): number {
+export function graphHeight(graph: LayoutGraph): number {
   if (graph.nodes.length === 0) return GRAPH_MIN_HEIGHT;
   const bottom = Math.max(...graph.nodes.map((n) => n.position.y + (n.height ?? NODE_HEIGHT)));
   const top = Math.min(...graph.nodes.map((n) => n.position.y));

@@ -4,7 +4,20 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+## [0.4.0] — Sprint 3: construtor de blocos (2026-12-07 a 2026-12-08, gate aprovado com ressalva em 2026-12-08)
+
+Inclui também o trabalho fora de sprint feito entre as Sprints 1 e 3 a pedido do PO (página Operação, Guia do usuário, exclusão de pipeline). Ressalva do gate: a variante Docker do S3-13 não rodou (Docker Desktop travado) e vai para a Sprint 4.
+
 ### Adicionado
+- **Sprint 3 — construtor de blocos:**
+  - Construtor na interface (`/builder/new`, `/builder/<nome>`): paleta com ícone, cor e modelo de código por tipo (S3-01); nome, descrição, agendamento, adicionar, renomear, remover, desfazer/refazer até 50 passos e aviso ao sair sem salvar (S3-02); editor Monaco local, sem CDN, com realce de Python e portas tiradas da assinatura (S3-03); ligações de dados por arraste ou pelas propriedades, ligação de ordem tracejada e portão automático depois de um teste (S3-04); propriedades de tentativas, tempo limite, executor e valores (S3-05); lista de problemas apontando o bloco (S3-06).
+  - `POST /api/v1/pipelines:validate`: confere uma IR sem salvar, com os erros no formato único (S3-07).
+  - Salvar pelo mesmo registro das tags, com versões e comparação entre duas delas; `GET /api/v1/pipelines/<nome>/diff?from=&to=` (S3-08).
+  - Executar a partir do construtor, com a cor de cada bloco em tempo real e o log do bloco selecionado (S3-09).
+  - Pipeline de tags como blocos somente leitura, com o código do arquivo (`GET /api/v1/pipelines/<nome>/versions/<n>/code`) e "Exportar IR/YAML" (S3-10).
+  - Código inline: erro de sintaxe com a linha, limite de 64 KB por bloco e 100 blocos por pipeline (S3-11); nome usado por outra origem responde 409 (DoR-7).
+  - Equivalência tags ≡ construtor com três pipelines de referência, inclusive pelo modelo da interface (S3-12).
+  - `pipeorc doctor` confere se as pastas estão compartilhadas com o Docker Desktop quando ele roda sem WSL2 (D-22).
 - Guia do usuário ([docs/07-entrega-final/guia-do-usuario.md](docs/07-entrega-final/guia-do-usuario.md)): como o sistema funciona, tutorial completo da primeira pipeline (escrever, testar sem servidor, registrar, executar, ver o portão do `@test`), como atualizar e incluir pipelines, segredos, parâmetros, agendamentos, investigação de falhas, exclusão de pipelines, problemas comuns e limitações atuais. Cada comando e trecho de código do tutorial foi executado num servidor de teste.
 - `pipeorc-menu.cmd`: menu para testes rápidos no Windows (abrir a interface, registrar e rodar pipelines, diagnóstico, reiniciar, atualizar o pipeorc). Pedido do PO no gate da Sprint 1.
 - Página **Operação** na interface (`/system`): as operações do `pipeorc-menu.cmd` sem sair do navegador. Pedido do PO em 2026-12-07.
@@ -15,10 +28,18 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 - Excluir uma pipeline: botão **Excluir pipeline** no detalhe da pipeline (com confirmação) e comando `pipeorc delete <nome>` (pede confirmação; `--yes` pula). Saem versões, agendamentos, runs e as pastas dos runs; o arquivo `.py` não é tocado. Pedido do PO em 2026-12-07.
 
 ### Alterado
+- Run que não começa: cada passo pulado mostra só "o run não começou"; o motivo completo aparece uma vez, no run (P-1).
+- A CLI mostra horários no fuso da máquina, com o deslocamento, em vez de UTC (D-17).
+- O grafo escolhe o arranjo com menos cruzamentos e a altura acompanha o desenho (D-9, D-16).
+- Cor do tipo `test` passa a âmbar 700 (`#b45309`) para atingir 3:1 de contraste (S3-14).
+- Construtor mais legível: paleta numa faixa acima do desenho, blocos mais estreitos e zoom automático que não desce abaixo de 0,7; em pipelines longas o desenho mantém à vista o bloco selecionado e avisa como ver o resto.
 - `pipeorc server stop` pede ao servidor que encerre sozinho (o mesmo pedido do botão Parar) e espera o processo sair; o banco fecha limpo. Só mata o processo se ele não atender, e antes confere que o PID do `server.pid` ainda é do servidor (processo criado antes do arquivo): se o número foi reaproveitado por outro programa, o arquivo é apagado e nada é encerrado. Antes, o comando matava direto a árvore do PID guardado.
 - `.gitattributes` mantém `*.cmd` com CRLF; `.gitignore` ignora os arquivos `.coverage.*` de cada processo.
 
 ### Corrigido
+- A interface não voltava a receber eventos depois de o servidor reiniciar (D-11).
+- Rótulos de acessibilidade do grafo em inglês ("Zoom In", "Edge from X to Y"); agora em português.
+- Construtor: uma ação sem efeito (o editor sincronizando o mesmo texto, uma propriedade posta no mesmo valor) criava um passo vazio no desfazer.
 - `DELETE /api/v1/pipelines/<nome>` dava 500 (`FOREIGN KEY constraint failed`) quando a pipeline tinha runs: o banco apagava as versões antes dos runs que apontam para elas. Agora apaga na ordem certa, remove também as pastas dos runs e responde 409 (`pipeline_busy`) enquanto houver run da pipeline na fila ou em execução.
 - Run de uma pipeline cuja pasta ou arquivo mudou de lugar falhava com "erro interno do engine; veja server.log". Agora o run não começa e todos os passos ficam pulados, com "o run não começou: o arquivo da pipeline não foi encontrado: <caminho>. Se ele mudou de lugar, registre de novo". A mesma verificação vale em cada tentativa, para o arquivo que some durante o run.
 - `pipeorc register` no Windows, fora do `pipeorc-menu.cmd`: com acento na descrição, num parâmetro ou na mensagem de erro de tag, o comando terminava em `TypeError: the JSON object must be str ... not NoneType`. A descoberta (`python -m pipeorc.sdk.discovery`) agora escreve stdout e stderr sempre em UTF-8, qualquer que seja a codificação do console. Achado ao adaptar a primeira pipeline de fora do repositório (Painel de Análise de Recorrência).

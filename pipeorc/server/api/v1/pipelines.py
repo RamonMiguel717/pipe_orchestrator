@@ -4,12 +4,13 @@ import json
 import shutil
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from pipeorc.i18n import t
 from pipeorc.ir import PipelineIR, canonical_dict, ir_hash, to_yaml
 from pipeorc.ir.inline import check_inline
+from pipeorc.ir.source_view import task_sources
 from pipeorc.sdk.discovery import DiscoveryError, discover_in_subprocess, python_files
 from pipeorc.server.api.errors import ApiError
 from pipeorc.server.api.schemas import (
@@ -21,8 +22,11 @@ from pipeorc.server.api.schemas import (
     RegisterFileIn,
     RegisterFileResult,
     RegisterResult,
+    TaskSourceOut,
     ValidateResult,
+    VersionCodeOut,
     VersionDiff,
+    VersionDiffOut,
     VersionOut,
     ir_task_summaries,
     version_out,
@@ -251,6 +255,36 @@ def get_version(ref: str, number: int, session: Session = Depends(get_session)) 
     if v is None:
         raise ApiError(404, "not_found", t("api.not_found.version", ref=ref, number=number))
     return canonical_dict(repo.load_ir(v))
+
+
+def _version_ir(session: Session, pipe: Pipeline, ref: str, number: int) -> PipelineIR:
+    v = repo.get_version(session, pipe, number)
+    if v is None:
+        raise ApiError(404, "not_found", t("api.not_found.version", ref=ref, number=number))
+    return repo.load_ir(v)
+
+
+@router.get("/pipelines/{ref}/versions/{number}/code", response_model=VersionCodeOut)
+def get_version_code(ref: str, number: int, session: Session = Depends(get_session)) -> VersionCodeOut:
+    """Código de cada tarefa: o inline da IR ou a função recortada do arquivo .py (sem executar)."""
+    ir = _version_ir(session, _get(session, ref), ref, number)
+    return VersionCodeOut(tasks=[TaskSourceOut(**vars(s)) for s in task_sources(ir)])
+
+
+@router.get("/pipelines/{ref}/diff", response_model=VersionDiffOut)
+def diff_versions(
+    ref: str,
+    from_version: int = Query(alias="from"),
+    to_version: int = Query(alias="to"),
+    session: Session = Depends(get_session),
+) -> VersionDiffOut:
+    """Blocos adicionados, removidos e alterados de `from` para `to` (S3-08)."""
+    pipe = _get(session, ref)
+    before = _version_ir(session, pipe, ref, from_version)
+    after = _version_ir(session, pipe, ref, to_version)
+    diff = _diff(before, after)
+    assert diff is not None
+    return VersionDiffOut(from_version=from_version, to_version=to_version, diff=diff)
 
 
 @router.get("/pipelines/{ref}/export")
