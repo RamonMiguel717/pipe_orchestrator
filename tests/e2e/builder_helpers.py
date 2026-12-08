@@ -8,7 +8,7 @@ from tests.e2e.conftest import open_ui
 from tests.integration.conftest import ServerHandle
 
 
-def open_builder(page: Page, server: ServerHandle, path: str = "/builder/new") -> Page:
+def open_builder(page: Page, server: ServerHandle, path: str = "/builder") -> Page:
     page.set_default_timeout(15_000)
     page.set_viewport_size({"width": 1440, "height": 1000})
     open_ui(page, server, path)

@@ -51,8 +51,17 @@ def test_dag_order_and_parallelism(client):
     assert _ts(att["t"]["started_at"]) >= _ts(att["a"]["finished_at"])
     assert _ts(att["c"]["started_at"]) >= max(_ts(att["t"]["finished_at"]), _ts(att["b"]["finished_at"]))
     assert _ts(att["d"]["started_at"]) >= _ts(att["c"]["finished_at"])
-    total = (_ts(run["finished_at"]) - _ts(run["started_at"])).total_seconds()
-    assert total < 6, total
+    # despacho sem demora: cada passo começa logo que o último de que depende termina. O tempo total do
+    # run não serve de medida: com a cobertura medindo os subprocessos e a máquina carregada, o mesmo
+    # run vai de 2,6 s a 12 s, e os intervalos de despacho seguem abaixo de 1 s (Sprint 4, C-29)
+    gaps = {
+        "t": _ts(att["t"]["started_at"]) - _ts(att["a"]["finished_at"]),
+        "c": _ts(att["c"]["started_at"]) - max(_ts(att["t"]["finished_at"]), _ts(att["b"]["finished_at"])),
+        "d": _ts(att["d"]["started_at"]) - _ts(att["c"]["finished_at"]),
+        "fim do run": _ts(run["finished_at"]) - _ts(att["d"]["finished_at"]),
+    }
+    slow = {k: v.total_seconds() for k, v in gaps.items() if v.total_seconds() >= 3}
+    assert not slow, slow
 
 
 def test_failure_skips_dependents_and_keeps_independents(client):
@@ -72,6 +81,8 @@ def test_failure_skips_dependents_and_keeps_independents(client):
     assert run["state"] == "FAILED" and "t" in run["error"]
     assert tk["a"]["state"] == "SUCCESS" and tk["solto"]["state"] == "SUCCESS"
     assert tk["t"]["state"] == "FAILED" and tk["t"]["attempts"][0]["exit_code"] == 1
+    # o erro do passo é a exceção do código, não só o código de saída (achado da demonstração G4)
+    assert tk["t"]["error"] == "AssertionError: valor negativo"
     assert tk["c"]["state"] == "SKIPPED" and "'t'" in tk["c"]["error"] and "FAILED" in tk["c"]["error"]
     assert tk["d"]["state"] == "SKIPPED" and "'c'" in tk["d"]["error"] and "SKIPPED" in tk["d"]["error"]
     assert tk["c"]["attempts"] == [] and tk["d"]["attempts"] == []
@@ -93,7 +104,7 @@ def test_user_code_never_runs_in_server_process(client, live_server):
     assert tk["pid"]["state"] == "SUCCESS"
     outputs_path = pathlib.Path(live_server.home) / "runs" / run["id"] / "pid" / "attempt-1" / "outputs.json"
     assert json.loads(outputs_path.read_text()) != os.getpid()
-    assert tk["sai"]["state"] == "FAILED" and "código de saída 1" in tk["sai"]["error"]
+    assert tk["sai"]["state"] == "FAILED" and tk["sai"]["error"] == "a tarefa chamou sys.exit(1)"
     assert client.get("/health").status_code == 200
     assert run["state"] == "FAILED"
 

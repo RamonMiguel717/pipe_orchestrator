@@ -10,7 +10,7 @@ export type EdgeKind = "data" | "order";
 export interface GraphNodeData extends Record<string, unknown> {
   taskId: string;
   type: ActionType;
-  executorKind: "local" | "docker";
+  executorKind: string;
   image: string | null;
   params: Record<string, unknown>;
   retries: number;

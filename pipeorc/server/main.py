@@ -8,6 +8,7 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 import uvicorn
 from fastapi import FastAPI
@@ -16,6 +17,8 @@ from fastapi.responses import FileResponse, JSONResponse
 
 import pipeorc
 from pipeorc.i18n import t
+from pipeorc.plugins.loader import PluginRegistry, load_plugins
+from pipeorc.server.alerts.service import AlertService
 from pipeorc.server.api.errors import install_error_handlers
 from pipeorc.server.api.v1.router import protected, public
 from pipeorc.server.config import Settings, load_settings
@@ -26,6 +29,7 @@ from pipeorc.server.executors import DockerExecutor, LocalExecutor
 from pipeorc.server.logging_setup import setup_logging
 from pipeorc.server.scheduler.loop import Scheduler
 from pipeorc.server.secrets import Vault
+from pipeorc.server.services.triggers import TriggerService
 from pipeorc.server.storage import repo
 from pipeorc.server.storage.db import make_engine, make_session_factory, run_migrations
 
@@ -42,7 +46,7 @@ async def _remove_stale_containers(executor: DockerExecutor) -> None:
         log.warning(t("server.stale_containers", count=removed))
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, plugins: PluginRegistry | None = None) -> FastAPI:
     settings = settings or load_settings()
 
     @asynccontextmanager
@@ -69,9 +73,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             cpus=settings.docker_cpus,
             keep_failed=settings.docker_keep_failed_containers,
         )
-        executors = {"local": LocalExecutor(settings.local_python), "docker": docker_executor}
-        manager = RunManager(settings, factory, bus, executors, vault)  # type: ignore[arg-type]
+        # plugins: um plugin com erro fica de fora e aparece em /info e no doctor (S4-04)
+        registry = plugins if plugins is not None else await asyncio.to_thread(load_plugins)
+        executors: dict[str, Any] = {"local": LocalExecutor(settings.local_python), "docker": docker_executor}
+        executors.update(registry.executors)
+        manager = RunManager(settings, factory, bus, executors, vault, action_types=registry.action_types)
         scheduler = Scheduler(settings, factory, bus, manager)
+        alerts = AlertService(settings, factory, vault, registry.alerts)
+        manager.run_end_hooks.append(alerts.on_run_end)  # alertas de falha (S4-02)
+        manager.run_end_hooks.append(TriggerService(factory, bus, manager).on_run_end)  # encadeamento (S4-11)
         app.state.pipeorc = AppState(
             settings=settings,
             session_factory=factory,
@@ -81,6 +91,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             vault=vault,
             boot_id=uuid.uuid4().hex,
             request_shutdown=getattr(app.state, "request_shutdown", None),
+            plugins=registry,
+            alerts=alerts,
         )
         for run_id in resubmit:  # runs que esperavam na fila antes do reinício (S2-10)
             manager.submit(run_id)

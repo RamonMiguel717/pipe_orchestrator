@@ -32,9 +32,36 @@ const etl: PipelineIR = {
       params: { tabela: "${param:tabela}" },
       executor: { kind: "docker", image: "python:3.12-slim" },
     },
-    { id: "extrair_clientes", type: "extract", inputs: {}, after: [], retries: 0, timeout_s: null, params: {}, executor: { kind: "local" } },
-    { id: "extrair_vendas", type: "extract", inputs: {}, after: [], retries: 2, timeout_s: null, params: {}, executor: { kind: "local" } },
-    { id: "notificar", type: "notify", inputs: {}, after: ["carregar"], retries: 0, timeout_s: null, params: {}, executor: { kind: "local" } },
+    {
+      id: "extrair_clientes",
+      type: "extract",
+      inputs: {},
+      after: [],
+      retries: 0,
+      timeout_s: null,
+      params: {},
+      executor: { kind: "local" },
+    },
+    {
+      id: "extrair_vendas",
+      type: "extract",
+      inputs: {},
+      after: [],
+      retries: 2,
+      timeout_s: null,
+      params: {},
+      executor: { kind: "local" },
+    },
+    {
+      id: "notificar",
+      type: "notify",
+      inputs: {},
+      after: ["carregar"],
+      retries: 0,
+      timeout_s: null,
+      params: {},
+      executor: { kind: "local" },
+    },
     {
       id: "transformar",
       type: "step",
@@ -45,7 +72,16 @@ const etl: PipelineIR = {
       params: {},
       executor: { kind: "local" },
     },
-    { id: "validar", type: "test", inputs: { vendas: "extrair_vendas" }, after: [], retries: 0, timeout_s: null, params: {}, executor: { kind: "local" } },
+    {
+      id: "validar",
+      type: "test",
+      inputs: { vendas: "extrair_vendas" },
+      after: [],
+      retries: 0,
+      timeout_s: null,
+      params: {},
+      executor: { kind: "local" },
+    },
   ],
 };
 
@@ -94,7 +130,10 @@ describe("irToGraph", () => {
 
   it("creates dashed ORDER edges from after, without label", () => {
     const order = graph.edges.filter((e) => e.data.kind === "order");
-    expect(order.map((e) => `${e.source}->${e.target}`).sort()).toEqual(["carregar->notificar", "validar->transformar"]);
+    expect(order.map((e) => `${e.source}->${e.target}`).sort()).toEqual([
+      "carregar->notificar",
+      "validar->transformar",
+    ]);
     for (const edge of order) {
       expect(edge.className).toBe("edge-order");
       expect(edge.style.strokeDasharray).toBeTruthy();
@@ -109,7 +148,18 @@ describe("irToGraph", () => {
 
   it("ignores references to tasks that do not exist", () => {
     const broken = irToGraph({
-      tasks: [{ id: "a", type: "step", inputs: { x: "ghost" }, after: ["phantom"], retries: 0, timeout_s: null, params: {}, executor: { kind: "local" } }],
+      tasks: [
+        {
+          id: "a",
+          type: "step",
+          inputs: { x: "ghost" },
+          after: ["phantom"],
+          retries: 0,
+          timeout_s: null,
+          params: {},
+          executor: { kind: "local" },
+        },
+      ],
     });
     expect(broken.nodes).toHaveLength(1);
     expect(broken.edges).toHaveLength(0);
@@ -176,7 +226,9 @@ describe("topologicalOrder", () => {
 
 describe("task type colors", () => {
   it("defines a distinct color for each IR action type", () => {
-    expect(TASK_TYPES.sort()).toEqual(["branch", "container", "extract", "load", "notify", "step", "test", "transform", "wait"].sort());
+    expect(TASK_TYPES.sort()).toEqual(
+      ["branch", "container", "extract", "load", "notify", "step", "test", "transform", "wait"].sort(),
+    );
     const accents = TASK_TYPES.map((type) => TASK_TYPE_STYLES[type].accent);
     expect(new Set(accents).size).toBe(accents.length);
   });
@@ -193,7 +245,16 @@ describe("layout de grafos largos (D-9) e altura do quadro (D-16)", () => {
     for (let i = 0; i < size; i++) {
       const after: string[] = [];
       for (let j = 0; j < i; j++) if (rand() < 0.18) after.push(`t${j}`);
-      tasks.push({ id: `t${i}`, type: "step", inputs: {}, after, retries: 0, timeout_s: null, params: {}, executor: { kind: "local" } });
+      tasks.push({
+        id: `t${i}`,
+        type: "step",
+        inputs: {},
+        after,
+        retries: 0,
+        timeout_s: null,
+        params: {},
+        executor: { kind: "local" },
+      });
     }
     return { ...etl, tasks };
   }

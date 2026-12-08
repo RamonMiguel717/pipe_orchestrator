@@ -7,10 +7,12 @@ import { blockPortsFor } from "./builderGraph";
 import type { BuilderAction } from "./history";
 import {
   BLOCK_NAME_RE,
+  directDependents,
   formatParamValue,
   parseParamValue,
   reducedAfter,
-  SPRINT4_TYPES,
+  WAIT_DEFAULT_INTERVAL_S,
+  WAIT_DEFAULT_MAX_S,
   type Block,
   type PipelineDraft,
 } from "./model";
@@ -282,6 +284,126 @@ function AfterSection({ draft, block, dispatch, readOnly }: Props) {
   );
 }
 
+/** Número inteiro positivo digitado, ou null se vazio/inválido. */
+function positiveInt(text: string): number | null {
+  const n = Number.parseInt(text, 10);
+  return Number.isFinite(n) && n >= 1 ? n : null;
+}
+
+/** `wait` (S4-09): intervalo entre verificações e espera máxima; vazios = padrões do servidor. */
+function WaitSection({ block, dispatch, readOnly }: Props) {
+  const ids = { interval: useId(), max: useId(), hint: useId() };
+  const wait = block.wait ?? null;
+  function set(field: "interval_s" | "max_wait_s", text: string) {
+    const value = positiveInt(text);
+    const next = {
+      interval_s: wait?.interval_s ?? WAIT_DEFAULT_INTERVAL_S,
+      max_wait_s: wait?.max_wait_s ?? WAIT_DEFAULT_MAX_S,
+      [field]: value ?? (field === "interval_s" ? WAIT_DEFAULT_INTERVAL_S : WAIT_DEFAULT_MAX_S),
+    };
+    const isDefault =
+      value == null && next.interval_s === WAIT_DEFAULT_INTERVAL_S && next.max_wait_s === WAIT_DEFAULT_MAX_S;
+    dispatch({ type: "props", id: block.id, patch: { wait: isDefault ? null : next } });
+  }
+  return (
+    <fieldset className="props-group" data-testid="prop-wait">
+      <legend>{t("builder.props.wait")}</legend>
+      <div className="field-row">
+        <div className="field">
+          <label htmlFor={ids.interval}>{t("builder.props.waitInterval")}</label>
+          <input
+            id={ids.interval}
+            type="number"
+            min={1}
+            step={1}
+            value={wait?.interval_s ?? ""}
+            placeholder={String(WAIT_DEFAULT_INTERVAL_S)}
+            disabled={readOnly}
+            aria-describedby={ids.hint}
+            data-testid="prop-wait-interval"
+            onChange={(e) => set("interval_s", e.target.value)}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor={ids.max}>{t("builder.props.waitMax")}</label>
+          <input
+            id={ids.max}
+            type="number"
+            min={1}
+            step={1}
+            value={wait?.max_wait_s ?? ""}
+            placeholder={String(WAIT_DEFAULT_MAX_S)}
+            disabled={readOnly}
+            aria-describedby={ids.hint}
+            data-testid="prop-wait-max"
+            onChange={(e) => set("max_wait_s", e.target.value)}
+          />
+        </div>
+      </div>
+      <small id={ids.hint} className="muted">
+        {t("builder.props.waitHint")}
+      </small>
+    </fieldset>
+  );
+}
+
+/** `branch` (S4-08): blocos de cada caso quando a função devolve True/False. */
+function BranchSection({ draft, block, dispatch, readOnly }: Props) {
+  const deps = directDependents(draft.blocks, block.id);
+  const branch = block.branch ?? { on_true: [], on_false: [] };
+  function toggle(side: "on_true" | "on_false", id: string, checked: boolean) {
+    const other = side === "on_true" ? "on_false" : "on_true";
+    const next = {
+      ...branch,
+      [side]: checked ? [...branch[side].filter((x) => x !== id), id] : branch[side].filter((x) => x !== id),
+      // um bloco fica num ramo só
+      [other]: checked ? branch[other].filter((x) => x !== id) : branch[other],
+    };
+    const empty = next.on_true.length === 0 && next.on_false.length === 0;
+    dispatch({ type: "props", id: block.id, patch: { branch: empty ? null : next } });
+  }
+  return (
+    <fieldset className="props-group" data-testid="prop-branch">
+      <legend>{t("builder.props.branch")}</legend>
+      <p className="muted small">{t("builder.props.branchHint")}</p>
+      {deps.length === 0 ? (
+        <p className="muted small">{t("builder.props.branchNone")}</p>
+      ) : (
+        <table className="table table-compact branch-table">
+          <thead>
+            <tr>
+              <th />
+              <th>{t("builder.props.branchTrue")}</th>
+              <th>{t("builder.props.branchFalse")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {deps.map((id) => (
+              <tr key={id}>
+                <td>
+                  <code>{id}</code>
+                </td>
+                {(["on_true", "on_false"] as const).map((side) => (
+                  <td key={side}>
+                    <input
+                      type="checkbox"
+                      checked={branch[side].includes(id)}
+                      disabled={readOnly}
+                      aria-label={`${side === "on_true" ? t("builder.props.branchTrue") : t("builder.props.branchFalse")}: ${id}`}
+                      data-testid={`prop-branch-${side === "on_true" ? "true" : "false"}-${id}`}
+                      onChange={(e) => toggle(side, id, e.target.checked)}
+                    />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </fieldset>
+  );
+}
+
 function RunSection({ block, dispatch, readOnly }: Props) {
   const ids = { retries: useId(), timeout: useId(), image: useId(), env: useId(), command: useId() };
   const container = block.type === "container";
@@ -298,6 +420,10 @@ function RunSection({ block, dispatch, readOnly }: Props) {
       <legend>{t("builder.props.executor")}</legend>
       {container ? (
         <p className="muted small">{t("builder.props.containerOnlyDocker")}</p>
+      ) : block.executor.kind !== "local" && block.executor.kind !== "docker" ? (
+        <p className="muted small" data-testid="prop-executor-plugin">
+          {t("builder.props.executorPlugin", { kind: block.executor.kind })}
+        </p>
       ) : (
         <div className="radio-row" role="radiogroup" aria-label={t("builder.props.executor")}>
           <label>
@@ -448,16 +574,13 @@ export function BlockProperties(props: Props) {
         <span>
           {t("builder.props.type")}: <b>{typeLabel(block.type)}</b>
         </span>
-        {SPRINT4_TYPES.has(block.type) && (
-          <span className="chip chip-warn" title={t("builder.palette.sprint4Hint")}>
-            {t("builder.palette.sprint4")}
-          </span>
-        )}
       </div>
       {readOnly && <p className="muted small">{t("builder.props.readonly")}</p>}
       <NameField {...props} />
       {block.type !== "container" && <PortsSection {...props} />}
       <AfterSection {...props} />
+      {block.type === "wait" && <WaitSection {...props} />}
+      {block.type === "branch" && <BranchSection {...props} />}
       <RunSection {...props} />
       {!readOnly && (
         <button

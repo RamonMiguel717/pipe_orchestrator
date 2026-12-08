@@ -208,6 +208,39 @@ class ApiClient:
     def revoke_token(self, token_id: str) -> dict[str, Any]:
         return self._json("POST", f"/tokens/{token_id}:revoke")
 
+    # -------------------------------------------------------------- alertas, gatilhos e métricas
+    def alert_channels(self) -> list[dict[str, Any]]:
+        return self._json("GET", "/alert-channels")
+
+    def list_alerts(self, ref: str) -> list[dict[str, Any]]:
+        return self._json("GET", f"/pipelines/{ref}/alerts")
+
+    def create_alert(self, ref: str, channel: str, target: str, enabled: bool = True) -> dict[str, Any]:
+        body = {"channel": channel, "target": target, "enabled": enabled}
+        return self._json("POST", f"/pipelines/{ref}/alerts", json=body)
+
+    def delete_alert(self, ref: str, rule_id: str) -> None:
+        self._request("DELETE", f"/pipelines/{ref}/alerts/{rule_id}")
+
+    def test_alert(self, rule_id: str) -> dict[str, Any]:
+        return self._json("POST", f"/alerts/{rule_id}:test")
+
+    def run_alerts(self, run_id: str) -> list[dict[str, Any]]:
+        return self._json("GET", f"/runs/{run_id}/alerts")
+
+    def list_triggers(self, ref: str) -> list[dict[str, Any]]:
+        return self._json("GET", f"/pipelines/{ref}/triggers")
+
+    def create_trigger(self, ref: str, body: dict[str, Any]) -> dict[str, Any]:
+        return self._json("POST", f"/pipelines/{ref}/triggers", json=body)
+
+    def delete_trigger(self, ref: str, trigger_id: str) -> None:
+        self._request("DELETE", f"/pipelines/{ref}/triggers/{trigger_id}")
+
+    def metrics(self, ref: str | None = None, last: int = 50) -> dict[str, Any]:
+        path = f"/pipelines/{ref}/metrics" if ref else "/metrics"
+        return self._json("GET", path, params={"last": last})
+
     # -------------------------------------------------------------- fluxos
     def stream(
         self, path: str, params: dict[str, Any] | None = None, last_event_id: int | None = None

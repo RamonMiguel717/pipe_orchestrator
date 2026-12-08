@@ -230,18 +230,21 @@ Precedência de configuração: flags da CLI > variáveis `PIPEORC_*` > `config.
 ## 10. Observabilidade (MVP → Fase 2)
 
 - MVP: histórico de runs/tentativas com duração e estado; logs por tentativa (arquivo + stream); eventos de transição por SSE; log do próprio servidor em `server.log` com nível configurável.
-- Sprint 4: métricas agregadas por pipeline (taxa de sucesso, duração p50/p95, fila) expostas na API e na interface; alertas em falha por entry point `pipeorc.alerts`.
+- Sprint 4 (feito): métricas por pipeline calculadas na consulta sobre os últimos N runs terminados (taxa de sucesso, duração p50/p95, fila, rodando) em `GET /pipelines/{ref}/metrics` e `GET /metrics`, mostradas na Visão geral e no detalhe da pipeline; alertas de falha por canal (`email`, `webhook` e canais de plugin do grupo `pipeorc.alerts`), disparados por gancho de fim de run fora do caminho do run e registrados por envio (`alert_deliveries`).
 
-## 11. Extensibilidade (B13) — contratos a estabilizar na Sprint 4
+## 11. Extensibilidade (B13) — contratos estáveis desde a Sprint 4
+
+Contratos em `pipeorc.plugins` (`pipeorc/plugins/protocols.py`); todo plugin declara `requires_pipeorc` (faixa PEP 440, conferida por `pipeorc/plugins/versions.py`).
 
 ```python
-class ActionType(Protocol):   name, label, icon, code_template, on_before_dispatch(attempt) -> None | optional
-class Executor(Protocol):     kind, run(attempt, on_log), cancel(attempt_id), health()
-class Connector(Protocol):    name, config_schema, open(config) -> client
-class AlertChannel(Protocol): name, config_schema, send(event, config)
+class ActionType(Protocol):   name ("prefixo.nome"), label, description, icon, color, code_template, requires_pipeorc
+                              # opcionais: on_before_dispatch(ctx) no servidor; on_result(valor, ctx) no runner
+class Executor(Protocol):     kind ("prefixo.nome"), requires_pipeorc; async run(ctx, on_log), cancel(attempt_key), health()
+class Connector(Protocol):    name, config_schema, requires_pipeorc; open(config) -> cliente   # pipeorc.connect("nome")
+class AlertChannel(Protocol): name, config_schema, requires_pipeorc; send(event: AlertEvent, config)
 ```
 
-Carregamento por `importlib.metadata.entry_points(group="pipeorc.<grupo>")`; falha isolada por plugin; lista exibida em `/info` e no `doctor`.
+Carregamento por `importlib.metadata.entry_points(group="pipeorc.<grupo>")` nos grupos `action_types`, `executors`, `connectors` e `alerts`. Plugin com erro de importação, versão incompatível, nome do núcleo ou contrato incompleto fica de fora com o motivo, sem impedir o servidor de subir; a lista aparece em `/info` e no `doctor`. O teste de conformidade fica em `pipeorc.plugins.testing`, e o plugin de exemplo em `exemplos/plugin-exemplo/`. Gatilhos de entrada (webhook com token próprio e "ao concluir outra pipeline") usam o mesmo gancho de fim de run dos alertas.
 
 ## 12. O que fica explicitamente para a Fase 2 e como a arquitetura já prevê
 
@@ -253,7 +256,6 @@ Carregamento por `importlib.metadata.entry_points(group="pipeorc.<grupo>")`; fal
 | Inferência de dependências no SDK | açúcar sobre `inputs`/`after`, sem mudar IR |
 | Worker separado | Engine conversa com a API só por serviços e bus |
 | Envelope desktop | interface é estática, servida por HTTP |
-| `branch`/`wait` com semântica | tipos já aceitos na IR (ADR-0004) |
 
 ## 13. Riscos de arquitetura e mitigação
 

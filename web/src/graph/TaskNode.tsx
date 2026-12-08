@@ -46,7 +46,9 @@ function TaskNodeComponent({ data, selected }: NodeProps<TaskFlowNode>) {
         <span className="chip" title={data.image ?? undefined}>
           {data.executorKind === "docker"
             ? `${t("graph.node.executor.docker")} · ${data.image ?? ""}`
-            : t("graph.node.executor.local")}
+            : data.executorKind === "local"
+              ? t("graph.node.executor.local")
+              : data.executorKind}
         </span>
         {data.retries > 0 && <span className="chip">{t("graph.node.retries", { count: data.retries })}</span>}
         {data.timeoutS != null && <span className="chip">{t("graph.node.timeout", { seconds: data.timeoutS })}</span>}

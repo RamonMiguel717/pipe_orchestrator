@@ -1,10 +1,17 @@
 import { clearToken, getToken } from "../auth/token";
 import { t } from "../i18n";
 import type {
+  ActionTypeOut,
+  AlertChannelOut,
+  AlertDeliveryOut,
+  AlertRuleIn,
+  AlertRuleOut,
   ApiErrorBody,
   CancelOut,
   DoctorOut,
   MaintenanceOut,
+  MetricsOut,
+  OverviewOut,
   Page,
   PipelineIR,
   PipelineOut,
@@ -22,6 +29,8 @@ import type {
   SystemActionOut,
   SystemOut,
   TaskSourceOut,
+  TriggerIn,
+  TriggerOut,
   ValidateResult,
   VersionDiffOut,
   VersionOut,
@@ -179,6 +188,35 @@ export const api = {
   doctorClean: () => request<{ removed: number }>("/system/doctor:clean", { method: "POST" }),
   systemAction: (action: SystemAction) => request<SystemActionOut>(`/system:${action}`, { method: "POST" }),
 
+  /** Tipos de ação do servidor (núcleo + plugins), para a paleta do construtor (DoR-8). */
+  actionTypes: () => request<ActionTypeOut[]>("/action-types"),
+
+  /** Métricas de todas as pipelines e as 10 últimas falhas (página Visão geral, DoR-15). */
+  overview: (last = 50) => request<OverviewOut>(`/metrics${query({ last })}`),
+  pipelineMetrics: (ref: string, last = 50) =>
+    request<MetricsOut>(`/pipelines/${encodeURIComponent(ref)}/metrics${query({ last })}`),
+
+  alertChannels: () => request<AlertChannelOut[]>("/alert-channels"),
+  listAlerts: (ref: string) => request<AlertRuleOut[]>(`/pipelines/${encodeURIComponent(ref)}/alerts`),
+  createAlert: (ref: string, body: AlertRuleIn) =>
+    request<AlertRuleOut>(`/pipelines/${encodeURIComponent(ref)}/alerts`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteAlert: (ref: string, id: string) =>
+    request<void>(`/pipelines/${encodeURIComponent(ref)}/alerts/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  testAlert: (id: string) => request<AlertDeliveryOut>(`/alerts/${encodeURIComponent(id)}:test`, { method: "POST" }),
+  runAlerts: (runId: string) => request<AlertDeliveryOut[]>(`/runs/${encodeURIComponent(runId)}/alerts`),
+
+  listTriggers: (ref: string) => request<TriggerOut[]>(`/pipelines/${encodeURIComponent(ref)}/triggers`),
+  createTrigger: (ref: string, body: TriggerIn) =>
+    request<TriggerOut>(`/pipelines/${encodeURIComponent(ref)}/triggers`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteTrigger: (ref: string, id: string) =>
+    request<void>(`/pipelines/${encodeURIComponent(ref)}/triggers/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
   getLogs: (runId: string, taskId: string, attempt: number, tail?: number) =>
     request<string>(
       `/runs/${encodeURIComponent(runId)}/tasks/${encodeURIComponent(taskId)}/attempts/${attempt}/logs${query({ tail })}`,
@@ -196,4 +234,9 @@ export function runEventsPath(runId: string): string {
 
 export function logStreamPath(runId: string, taskId: string, attempt: number): string {
   return `/runs/${encodeURIComponent(runId)}/tasks/${encodeURIComponent(taskId)}/attempts/${attempt}/logs/stream`;
+}
+
+/** URL completa do webhook de entrada, montada no navegador com o token recém-criado (só na criação). */
+export function hookUrl(pipeline: string, token: string): string {
+  return `${window.location.origin}${API_BASE}/hooks/${encodeURIComponent(pipeline)}/${token}`;
 }

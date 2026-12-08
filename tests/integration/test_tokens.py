@@ -11,7 +11,11 @@ from pipeorc.cli.main import app
 
 
 def test_every_route_except_health_requires_token(live_server):
-    """Percorre todas as rotas do OpenAPI sem token: só /health responde; o resto dá 401."""
+    """Percorre todas as rotas do OpenAPI sem token: só /health responde; o resto dá 401.
+
+    Exceção: o webhook de entrada (S4-11) se autentica pelo token do próprio caminho, sem Bearer;
+    com um token qualquer ele responde 404, sem dizer se a pipeline existe.
+    """
     spec = httpx.get(live_server.base_url + "/api/openapi.json").json()
     checked = 0
     with httpx.Client(base_url=live_server.base_url, timeout=10) as anon:
@@ -21,6 +25,8 @@ def test_every_route_except_health_requires_token(live_server):
                 r = anon.request(method.upper(), url, json={})
                 if path == "/api/v1/health":
                     assert r.status_code == 200
+                elif path == "/api/v1/hooks/{pipeline}/{token}":
+                    assert r.status_code == 404, f"{method.upper()} {path} respondeu {r.status_code}"
                 else:
                     assert r.status_code == 401, f"{method.upper()} {path} respondeu {r.status_code}"
                     assert r.json()["error"]["code"] == "unauthorized"

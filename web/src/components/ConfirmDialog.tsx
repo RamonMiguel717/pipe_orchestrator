@@ -69,7 +69,14 @@ export function ConfirmDialog({
         </div>
       )}
       <div className="dialog-actions">
-        <button type="button" className="btn" onClick={onDismiss} disabled={busy} autoFocus data-testid="dialog-dismiss">
+        <button
+          type="button"
+          className="btn"
+          onClick={onDismiss}
+          disabled={busy}
+          autoFocus
+          data-testid="dialog-dismiss"
+        >
           {dismissLabel ?? t("common.back")}
         </button>
         <button

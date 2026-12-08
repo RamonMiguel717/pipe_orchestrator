@@ -75,9 +75,28 @@ def _check_schedule(ir: PipelineIR) -> None:
         ) from None
 
 
-def _check_definition(session: Session, ir: PipelineIR) -> tuple[Pipeline | None, list[BlockPorts]]:
-    """Validações além do modelo da IR: cron, código dos blocos (S3-07, S3-11) e origem (DoR-7)."""
+def _check_plugins(ir: PipelineIR, state: AppState | None) -> None:
+    """Tipo ou executor de plugin que não está instalado neste servidor é recusado (DoR-8)."""
+    plugins = state.plugins if state is not None else None
+    types = plugins.action_types if plugins is not None else {}
+    executors = state.run_manager.executors if state is not None else {}
+    for tk in ir.tasks:
+        if tk.is_plugin_type and tk.type not in types:
+            raise ApiError(422, "type_not_installed", t("api.type_not_installed", type=tk.type, task=tk.id))
+        if "." in tk.executor.kind and tk.executor.kind not in executors:
+            raise ApiError(
+                422,
+                "executor_not_installed",
+                t("api.executor_not_installed", kind=tk.executor.kind, task=tk.id),
+            )
+
+
+def _check_definition(
+    session: Session, ir: PipelineIR, state: AppState | None = None
+) -> tuple[Pipeline | None, list[BlockPorts]]:
+    """Validações além do modelo da IR: cron, código dos blocos (S3-07, S3-11), origem (DoR-7), plugins."""
     _check_schedule(ir)
+    _check_plugins(ir, state)
     blocks, problems = check_inline(ir)
     if problems:
         raise ApiError(422, "ir_invalid", t("api.ir_invalid"), problems)
@@ -99,8 +118,8 @@ def _check_definition(session: Session, ir: PipelineIR) -> tuple[Pipeline | None
     return existing, ports
 
 
-def _register(session: Session, ir: PipelineIR) -> RegisterResult:
-    existing, _ = _check_definition(session, ir)
+def _register(session: Session, ir: PipelineIR, state: AppState | None = None) -> RegisterResult:
+    existing, _ = _check_definition(session, ir, state)
     project = repo.default_project(session)
     previous = None
     if existing is not None:
@@ -125,18 +144,22 @@ def _register(session: Session, ir: PipelineIR) -> RegisterResult:
 
 
 @router.post("/pipelines:register", response_model=RegisterResult, status_code=201)
-def register(ir: PipelineIR, session: Session = Depends(get_session)) -> RegisterResult:
-    return _register(session, ir)
+def register(
+    ir: PipelineIR, session: Session = Depends(get_session), state: AppState = Depends(get_state)
+) -> RegisterResult:
+    return _register(session, ir, state)
 
 
 @router.post("/pipelines:validate", response_model=ValidateResult)
-def validate(ir: PipelineIR, session: Session = Depends(get_session)) -> ValidateResult:
+def validate(
+    ir: PipelineIR, session: Session = Depends(get_session), state: AppState = Depends(get_state)
+) -> ValidateResult:
     """Valida uma IR sem salvar (S3-07): as mesmas regras do registro, com erros no formato único.
 
     Responde com as portas de entrada de cada bloco de código inline e com o que mudaria em relação à
     versão atual da pipeline de mesmo nome, se houver.
     """
-    existing, ports = _check_definition(session, ir)
+    existing, ports = _check_definition(session, ir, state)
     latest = repo.latest_version(existing) if existing is not None else None
     previous = repo.load_ir(latest) if latest is not None else None
     return ValidateResult(
@@ -196,7 +219,7 @@ def register_file(
     return RegisterFileResult(
         files=[
             RegisteredFile(
-                path=str(file), warnings=warnings, pipelines=[_register(session, ir) for ir in irs]
+                path=str(file), warnings=warnings, pipelines=[_register(session, ir, state) for ir in irs]
             )
             for file, warnings, irs in found
         ]

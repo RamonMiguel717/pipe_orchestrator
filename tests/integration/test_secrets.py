@@ -56,6 +56,25 @@ def test_secret_reaches_task_only_by_env_and_is_masked(client, live_server):
         assert VALUE not in client.get(path).text
 
 
+def test_secret_in_the_exception_is_masked_in_the_task_error(client, live_server):
+    """O erro do passo vem da exceção (achado da demonstração G4) e não pode mostrar o segredo."""
+    client.put("/secrets/DB_URL", json={"value": VALUE})
+    source = "def usa(url):\n    raise ConnectionError(f'sem conexão com {url}')\n"
+    ir = inline_pipeline(
+        "erro_com_segredo", [("usa", "load", source, {"params": {"url": "${secret:DB_URL}"}})]
+    )
+    register_ir(client, ir)
+    run = run_and_wait(client, "erro_com_segredo")
+    error = _tasks(run)["usa"]["error"]
+    assert error == "ConnectionError: sem conexão com ***", error
+    assert VALUE not in client.get(f"/runs/{run['id']}").text
+    wd = pathlib.Path(live_server.home) / "runs" / run["id"] / "usa" / "attempt-1"
+    assert not (wd / "error.txt").exists()  # o servidor apaga depois de ler: o texto cru tinha o segredo
+    assert all(
+        VALUE not in p.read_text(encoding="utf-8", errors="replace") for p in wd.rglob("*") if p.is_file()
+    )
+
+
 def test_missing_secret_fails_before_start(client):
     ir = inline_pipeline(
         "sem_segredo",

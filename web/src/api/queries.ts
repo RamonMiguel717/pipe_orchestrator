@@ -1,13 +1,16 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { registerPluginTypes } from "../graph/pluginTypes";
 import { api } from "./client";
 import {
   isTerminal,
   type Page,
+  type AlertRuleIn,
   type PipelineOut,
   type PipelinePatch,
   type RunOut,
   type ScheduleOut,
   type SchedulePatch,
+  type TriggerIn,
 } from "./types";
 
 export interface RunFilters {
@@ -34,6 +37,14 @@ export const queryKeys = {
   schedulesRoot: ["schedules"] as const,
   schedules: (pipelineId: string) => ["schedules", "list", pipelineId] as const,
   schedulePreview: (cron: string, timezone: string) => ["schedules", "preview", cron, timezone] as const,
+  actionTypes: ["action-types"] as const,
+  metricsRoot: ["metrics"] as const,
+  overview: ["metrics", "overview"] as const,
+  pipelineMetrics: (ref: string) => ["metrics", "pipeline", ref] as const,
+  alertChannels: ["alert-channels"] as const,
+  alerts: (ref: string) => ["alerts", ref] as const,
+  runAlerts: (runId: string) => ["alerts", "run", runId] as const,
+  triggers: (ref: string) => ["triggers", ref] as const,
   system: ["system"] as const,
   maintenance: ["system", "maintenance"] as const,
   doctor: ["system", "doctor"] as const,
@@ -275,5 +286,86 @@ export function useDeleteSchedule(pipelineRef: string) {
       );
       invalidatePipelineSummaries(queryClient, [pipelineRef, schedule.pipeline_id, schedule.pipeline_name]);
     },
+  });
+}
+
+export function useActionTypes() {
+  return useQuery({
+    queryKey: queryKeys.actionTypes,
+    // o registro (rótulo, cor, ícone, modelo) é preenchido antes de a resposta chegar aos componentes
+    queryFn: async () => {
+      const types = await api.actionTypes();
+      registerPluginTypes(types);
+      return types;
+    },
+    staleTime: 60_000,
+  });
+}
+
+export function useOverview() {
+  return useQuery({ queryKey: queryKeys.overview, queryFn: () => api.overview(), refetchInterval: 30_000 });
+}
+
+export function usePipelineMetrics(ref: string) {
+  return useQuery({
+    queryKey: queryKeys.pipelineMetrics(ref),
+    queryFn: () => api.pipelineMetrics(ref),
+    enabled: !!ref,
+  });
+}
+
+export function useAlertChannels() {
+  return useQuery({ queryKey: queryKeys.alertChannels, queryFn: api.alertChannels, staleTime: 60_000 });
+}
+
+export function useAlerts(ref: string) {
+  return useQuery({ queryKey: queryKeys.alerts(ref), queryFn: () => api.listAlerts(ref), enabled: !!ref });
+}
+
+export function useCreateAlert(ref: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AlertRuleIn) => api.createAlert(ref, body),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.alerts(ref) }),
+  });
+}
+
+export function useDeleteAlert(ref: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteAlert(ref, id),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.alerts(ref) }),
+  });
+}
+
+export function useTestAlert() {
+  return useMutation({ mutationFn: (id: string) => api.testAlert(id) });
+}
+
+export function useRunAlerts(runId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.runAlerts(runId),
+    queryFn: () => api.runAlerts(runId),
+    enabled: !!runId && enabled,
+  });
+}
+
+export function useTriggers(ref: string) {
+  return useQuery({ queryKey: queryKeys.triggers(ref), queryFn: () => api.listTriggers(ref), enabled: !!ref });
+}
+
+export function useCreateTrigger(ref: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: TriggerIn) => api.createTrigger(ref, body),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.triggers(ref) }),
+  });
+}
+
+export function useDeleteTrigger(ref: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteTrigger(ref, id),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.triggers(ref) }),
   });
 }

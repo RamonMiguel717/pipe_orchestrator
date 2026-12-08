@@ -113,6 +113,14 @@ MESSAGES: dict[str, str] = {
     ),
     "schedule.bad_missed": "Política de disparos perdidos inválida: '{value}'. Aceitas: {accepted}.",
     "schedule.bad_overlap": "Política de sobreposição inválida: '{value}'. Aceitas: {accepted}.",
+    "api.type_not_installed": (
+        "o passo '{task}' usa o tipo '{type}', que não está instalado neste servidor. "
+        "Instale o plugin (pipx inject pipeorc <pacote>) e reinicie o servidor"
+    ),
+    "api.executor_not_installed": (
+        "o passo '{task}' usa o executor '{kind}', que não está instalado neste servidor. "
+        "Instale o plugin (pipx inject pipeorc <pacote>) e reinicie o servidor"
+    ),
     # Engine
     "engine.skipped_dependency": "pulada: a dependência '{dep}' terminou em {state}",
     "engine.timeout": "tempo limite de {seconds}s excedido",
@@ -139,6 +147,23 @@ MESSAGES: dict[str, str] = {
     "engine.not_started": "o run não começou (motivo no run)",
     "engine.code_missing_start": "o run não começou: {reason}",
     "engine.executor_missing": "o run não começou: o executor '{kind}' não está configurado neste servidor",
+    "engine.skipped_branch": "ramo não escolhido por '{branch}'",
+    "engine.branch_needs_config": (
+        "o branch devolveu {value}, mas não tem on_true/on_false para saber qual ramo segue. "
+        "Use @branch(on_true='passo', on_false='outro') ou devolva o nome do passo"
+    ),
+    "engine.branch_bad_value": (
+        "o branch precisa devolver o nome de um passo, uma lista de nomes, None ou um booleano; "
+        "devolveu {got}"
+    ),
+    "engine.branch_unknown": "o ramo '{name}' não depende de '{branch}'. Dependentes diretos: {deps}",
+    "engine.wait_check": "— verificação {n} às {time} —",
+    "engine.wait_timeout": "a condição não foi atendida em {limit}; {checks} verificação(ões)",
+    "engine.type_missing": (
+        "o run não começou: o tipo '{type}' não está instalado neste servidor. "
+        "Instale o plugin (pipx inject pipeorc <pacote>) e reinicie o servidor"
+    ),
+    "engine.plugin_hook_failed": "o plugin do tipo '{type}' falhou antes do passo: {error}",
     # Executor Docker (Sprint 1)
     "docker.no_response": (
         "O Docker não respondeu: o Docker Desktop pode estar iniciando ou travado. "
@@ -306,6 +331,34 @@ MESSAGES: dict[str, str] = {
     "cli.secrets.none": "Nenhum segredo. Crie com: pipeorc secrets set NOME",
     "cli.secrets.title": "Segredos (só os nomes)",
     "cli.secrets.removed": "Segredo {name} removido.",
+    "cli.alerts.help": "Avisa por e-mail ou webhook quando um run da pipeline falha.",
+    "cli.alerts.channel": "Canal: email, webhook ou o canal de um plugin (veja: pipeorc alerts channels).",
+    "cli.alerts.target": "E-mail(s) separados por vírgula, URL do webhook ou ${secret:NOME}.",
+    "cli.alerts.disabled": "Cria a regra desabilitada.",
+    "cli.alerts.empty": (
+        "Nenhum alerta em {pipeline}. Crie com: pipeorc alerts add {pipeline} email voce@empresa.com"
+    ),
+    "cli.alerts.title": "Alertas de {pipeline}",
+    "cli.alerts.channels_title": "Canais de alerta",
+    "cli.alerts.created": "Alerta {id} criado: {channel} → {target}. Teste com: pipeorc alerts test {id}",
+    "cli.alerts.removed": "Alerta {id} removido.",
+    "cli.alerts.test_sent": "Teste enviado por {channel} para {target}.",
+    "cli.alerts.test_failed": "O teste falhou: {error}",
+    "cli.triggers.help": "Dispara a pipeline por webhook ou quando outra pipeline termina.",
+    "cli.triggers.webhook": "Cria um webhook de entrada (o token aparece só agora).",
+    "cli.triggers.after": "Roda esta pipeline quando a pipeline indicada terminar.",
+    "cli.triggers.on": "Com --after: success (padrão, só com sucesso) ou any (qualquer término).",
+    "cli.triggers.need_kind": "Informe --webhook ou --after <pipeline>.",
+    "cli.triggers.empty": "Nenhum gatilho em {pipeline}.",
+    "cli.triggers.title": "Gatilhos de {pipeline}",
+    "cli.triggers.created_webhook": (
+        "Webhook {id} criado. Guarde a URL agora; o token não será mostrado de novo:\n  {url}\n"
+        "Chame com POST (corpo JSON opcional com os parâmetros); não precisa do token da API."
+    ),
+    "cli.triggers.created_after": "Gatilho {id} criado: {pipeline} roda quando {upstream} terminar ({on}).",
+    "cli.triggers.on.success": "com sucesso",
+    "cli.triggers.on.any": "com qualquer resultado",
+    "cli.triggers.removed": "Gatilho {id} removido.",
     "cli.token.help": "Cria, lista e revoga tokens da API; reset recupera o acesso da CLI.",
     "cli.token.all": "Inclui tokens revogados.",
     "cli.token.created": "Token {id} criado. Guarde o valor agora; ele não será mostrado de novo:\n  {token}",

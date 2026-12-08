@@ -118,6 +118,23 @@ def _load_callable(code: dict[str, Any], project_dir: Path | None, workdir: Path
     raise ProtocolError(f"tipo de código desconhecido: {kind}")
 
 
+def _plugin_on_result(task_type: str, result: Any, ctx: dict[str, Any]) -> Any:
+    """Tipo de plugin (`prefixo.nome`): o gancho opcional `on_result` transforma o retorno (DoR-8)."""
+    import importlib.metadata  # só para tipo de plugin: fora da partida de todo passo
+
+    eps = list(importlib.metadata.entry_points(group="pipeorc.action_types", name=task_type))
+    if not eps:
+        raise ProtocolError(
+            f"o tipo '{task_type}' precisa do plugin instalado no Python que executa o passo "
+            "(no executor Docker, dentro da imagem)"
+        )
+    obj = eps[0].load()
+    if isinstance(obj, type):
+        obj = obj()
+    hook = getattr(obj, "on_result", None)
+    return hook(result, ctx) if callable(hook) else result
+
+
 def _write_output(result: Any, workdir: Path, run_dir: Path, attempt_dir: str | None = None) -> None:
     out = workdir / "outputs.json"
     try:
@@ -163,16 +180,38 @@ def run(workdir: Path) -> int:
     kwargs.update({k: _resolve_secret(v) for k, v in (task.get("params") or {}).items()})
     # a função decorada executa de verdade fora do modo de construção
     result = fn(**kwargs)
+    task_type = str(task.get("type") or "")
+    if "." in task_type:
+        ctx = {
+            "task_id": task.get("task_id"),
+            "params": dict(kwargs),
+            "workdir": str(workdir),
+            "artifacts": str(workdir / "artifacts"),
+        }
+        result = _plugin_on_result(task_type, result, ctx)
     _write_output(result, workdir, run_dir, task.get("attempt_dir"))
     return EXIT_OK
+
+
+def _write_error(workdir: Path, text: str) -> None:
+    """Uma linha com a causa da falha (`Tipo: mensagem`), que o servidor mostra como erro do passo.
+
+    O servidor mascara os segredos conhecidos antes de guardar; o traceback inteiro fica no log.
+    """
+    try:
+        (workdir / "error.txt").write_text(" ".join(text.split())[:500], encoding="utf-8")
+    except OSError:
+        pass  # sem o arquivo, o servidor usa o código de saída
 
 
 def main(argv: list[str]) -> int:
     if len(argv) != 1:
         sys.stderr.write("uso: python -m pipeorc.runner <diretório da tentativa>\n")
         return EXIT_PROTOCOL
+    workdir = Path(argv[0])
+    (workdir / "error.txt").unlink(missing_ok=True)  # de uma verificação anterior do wait
     try:
-        return run(Path(argv[0]))
+        return run(workdir)
     except ProtocolError as e:
         sys.stderr.write(f"[pipeorc.runner] erro de protocolo: {e}\n")
         sys.stderr.flush()
@@ -181,9 +220,11 @@ def main(argv: list[str]) -> int:
         code = e.code if isinstance(e.code, int) else 1
         if code != 0:
             sys.stderr.write(f"[pipeorc.runner] a tarefa chamou sys.exit({code})\n")
+            _write_error(workdir, f"a tarefa chamou sys.exit({e.code!r})")
         return EXIT_TASK_ERROR if code != 0 else EXIT_OK
     except BaseException as exc:
         sys.stderr.write("[pipeorc.runner] a tarefa falhou com exceção:\n")
         sys.stderr.write(user_traceback(exc))
         sys.stderr.flush()
+        _write_error(workdir, "".join(traceback.format_exception_only(type(exc), exc)))
         return EXIT_TASK_ERROR

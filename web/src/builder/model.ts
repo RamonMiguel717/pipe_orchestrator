@@ -4,8 +4,11 @@
  * DoR-2: o nome do bloco é o id da tarefa e o nome da função no código.
  * DoR-3: a posição dos blocos não vai para a IR (o desenho é automático).
  * DoR-5: um bloco adicionado depois de um `test` espera por ele (ligação de ordem, desligável).
+ * Sprint 4: `wait` e `branch` ganham configuração própria (Emenda 2 do ADR-0005) e os tipos de
+ * plugin entram na paleta com o modelo de código do servidor (DoR-8).
  */
-import type { ActionType, ExecutorSpec, IRTask, PipelineIR } from "../api/types";
+import type { ActionType, BranchConfig, ExecutorSpec, IRTask, PipelineIR, WaitConfig } from "../api/types";
+import { pluginType } from "../graph/pluginTypes";
 
 /** Nome de bloco: letras, números e `_`, começando por letra ou `_` (o mesmo padrão da IR). */
 export const BLOCK_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -15,7 +18,7 @@ export const PIPELINE_NAME_RE = /^[A-Za-z0-9_-]+$/;
 export const MAX_BLOCK_BYTES = 64 * 1024;
 export const MAX_BLOCKS = 100;
 
-/** Ordem da paleta: o caminho comum primeiro; `branch` e `wait` por último, com aviso. */
+/** Ordem da paleta: o caminho comum primeiro; `branch` e `wait` por último; depois os tipos de plugin. */
 export const PALETTE_TYPES: ActionType[] = [
   "extract",
   "test",
@@ -27,8 +30,9 @@ export const PALETTE_TYPES: ActionType[] = [
   "branch",
   "wait",
 ];
-/** Tipos que só ganham semântica própria na Sprint 4 (nesta sprint rodam uma vez, como passo comum). */
-export const SPRINT4_TYPES: ReadonlySet<ActionType> = new Set<ActionType>(["branch", "wait"]);
+/** Padrões do passo `wait` quando o bloco não define (iguais aos do servidor, pipeorc/ir/models.py). */
+export const WAIT_DEFAULT_INTERVAL_S = 60;
+export const WAIT_DEFAULT_MAX_S = 3600;
 
 export const CONTAINER_IMAGE = "alpine:3.20";
 export const CONTAINER_COMMAND = 'echo "olá do contêiner"';
@@ -48,6 +52,10 @@ export interface Block {
   executor: ExecutorSpec;
   /** valores literais dos parâmetros (e `command` do contêiner). */
   params: Record<string, unknown>;
+  /** `wait`: intervalo e espera máxima; null = padrões do servidor. */
+  wait?: WaitConfig | null;
+  /** `branch`: ramos para True/False; null = a função devolve o nome do bloco que segue. */
+  branch?: BranchConfig | null;
 }
 
 export interface PipelineDraft {
@@ -63,7 +71,7 @@ export function emptyDraft(): PipelineDraft {
 }
 
 /** Nome-base de cada tipo ao sair da paleta (vira `extrair`, `extrair_2`...). */
-const BASE_NAMES: Record<ActionType, string> = {
+const BASE_NAMES: Record<string, string> = {
   extract: "extrair",
   test: "testar",
   transform: "transformar",
@@ -77,7 +85,8 @@ const BASE_NAMES: Record<ActionType, string> = {
 
 export function uniqueName(type: ActionType, taken: Iterable<string>): string {
   const used = new Set(taken);
-  const base = BASE_NAMES[type] ?? "bloco";
+  // tipo de plugin: o nome depois do prefixo ("exemplo.sql" → sql)
+  const base = BASE_NAMES[type] ?? (type.includes(".") ? type.slice(type.indexOf(".") + 1) : "bloco");
   if (!used.has(base)) return base;
   for (let n = 2; ; n += 1) {
     const candidate = `${base}_${n}`;
@@ -87,6 +96,8 @@ export function uniqueName(type: ActionType, taken: Iterable<string>): string {
 
 /** Modelos de código por tipo (docs/03-criterios-aceite/sprint-3.md, "Modelos de código por tipo"). */
 export function codeTemplate(type: ActionType, name: string): string {
+  const plugin = pluginType(type);
+  if (plugin?.code_template) return plugin.code_template.split("{nome}").join(name);
   switch (type) {
     case "extract":
       return [
@@ -130,15 +141,17 @@ export function codeTemplate(type: ActionType, name: string): string {
     case "branch":
       return [
         `def ${name}(dados):`,
-        `    """Escolhe o próximo bloco: a partir da Sprint 4, o nome devolvido decide qual ramo segue."""`,
+        `    """Escolhe o caminho: devolva o nome do bloco que segue (os outros ramos são pulados).`,
+        `    Ou devolva True/False e escolha os blocos de cada caso nas propriedades."""`,
         `    return "nome_do_bloco"`,
         ``,
       ].join("\n");
     case "wait":
       return [
         `def ${name}():`,
-        `    """Espera uma condição: a partir da Sprint 4, é repetido até devolver True."""`,
-        `    return True`,
+        `    """Espera uma condição: roda de novo a cada intervalo até devolver True (ou estourar a espera máxima)."""`,
+        `    import os`,
+        `    return os.path.exists("C:/dados/pronto.txt")`,
         ``,
       ].join("\n");
     case "container":
@@ -207,25 +220,42 @@ export function renameFunction(source: string, from: string, to: string): string
   return source.replace(re, `$1${to}`);
 }
 
-/** Renomeia um bloco: código, ligações de dados e de ordem dos outros blocos. */
+function mapBranch(
+  branch: BranchConfig | null | undefined,
+  fn: (ids: string[]) => string[],
+): BranchConfig | null | undefined {
+  return branch ? { on_true: fn(branch.on_true), on_false: fn(branch.on_false) } : branch;
+}
+
+/** Renomeia um bloco: código, ligações de dados e de ordem e os ramos dos `branch`. */
 export function renameBlock(blocks: readonly Block[], from: string, to: string): Block[] {
   return blocks.map((b) => {
     const inputs = Object.fromEntries(Object.entries(b.inputs).map(([p, src]) => [p, src === from ? to : src]));
     const after = b.after.map((a) => (a === from ? to : a));
-    if (b.id !== from) return { ...b, inputs, after };
-    return { ...b, id: to, source: renameFunction(b.source, from, to), inputs, after };
+    const branch = mapBranch(b.branch, (ids) => ids.map((id) => (id === from ? to : id)));
+    const renamed = b.branch === undefined ? { ...b, inputs, after } : { ...b, inputs, after, branch };
+    if (b.id !== from) return renamed;
+    return { ...renamed, id: to, source: renameFunction(b.source, from, to) };
   });
+}
+
+/** Blocos que dependem diretamente de `id` (dados ou ordem): os únicos que um `branch` pode escolher. */
+export function directDependents(blocks: readonly Block[], id: string): string[] {
+  return blocks.filter((b) => Object.values(b.inputs).includes(id) || b.after.includes(id)).map((b) => b.id);
 }
 
 /** Remove um bloco e as ligações que chegavam a ele. */
 export function removeBlock(blocks: readonly Block[], id: string): Block[] {
   return blocks
     .filter((b) => b.id !== id)
-    .map((b) => ({
-      ...b,
-      inputs: Object.fromEntries(Object.entries(b.inputs).filter(([, src]) => src !== id)),
-      after: b.after.filter((a) => a !== id),
-    }));
+    .map((b) => {
+      const next = {
+        ...b,
+        inputs: Object.fromEntries(Object.entries(b.inputs).filter(([, src]) => src !== id)),
+        after: b.after.filter((a) => a !== id),
+      };
+      return b.branch ? { ...next, branch: mapBranch(b.branch, (ids) => ids.filter((x) => x !== id)) } : next;
+    });
 }
 
 /**
@@ -248,7 +278,9 @@ export function blockToTask(blocks: readonly Block[], block: Block): IRTask {
   const executor: ExecutorSpec =
     block.executor.kind === "docker"
       ? { kind: "docker", image: block.executor.image.trim(), env: { ...(block.executor.env ?? {}) } }
-      : { kind: "local" };
+      : block.executor.kind === "local"
+        ? { kind: "local" }
+        : { ...block.executor }; // executor de plugin: o construtor não edita, mas preserva
   return {
     id: block.id,
     type: block.type,
@@ -259,6 +291,11 @@ export function blockToTask(blocks: readonly Block[], block: Block): IRTask {
     params: { ...block.params },
     executor,
     code: container ? null : { kind: "inline", language: "python", source: block.source, entrypoint: block.id },
+    // só aparecem quando configurados: a IR (e o hash) fica igual à das tags sem opções
+    ...(block.type === "wait" && block.wait ? { wait: { ...block.wait } } : {}),
+    ...(block.type === "branch" && block.branch
+      ? { branch: { on_true: [...block.branch.on_true], on_false: [...block.branch.on_false] } }
+      : {}),
   };
 }
 
@@ -304,8 +341,12 @@ export function irToDraft(ir: PipelineIR): PipelineDraft {
       executor:
         task.executor.kind === "docker"
           ? { kind: "docker", image: task.executor.image, env: { ...(task.executor.env ?? {}) } }
-          : { kind: "local" },
+          : task.executor.kind === "local"
+            ? { kind: "local" }
+            : { ...task.executor },
       params: { ...(task.params ?? {}) },
+      ...(task.wait ? { wait: { ...task.wait } } : {}),
+      ...(task.branch ? { branch: { on_true: [...task.branch.on_true], on_false: [...task.branch.on_false] } } : {}),
     })),
   };
 }

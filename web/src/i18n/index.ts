@@ -1,3 +1,4 @@
+import { pluginType } from "../graph/pluginTypes";
 import { ptBR, type MessageKey } from "./pt-BR";
 
 export type { MessageKey };
@@ -31,7 +32,7 @@ export function stateLabel(state: string): string {
 /** Texto de um tipo de passo da IR. */
 export function typeLabel(type: string): string {
   const key = `type.${type}`;
-  return hasKey(key) ? t(key) : type;
+  return hasKey(key) ? t(key) : (pluginType(type)?.label ?? type);
 }
 
 /** Texto de um gatilho de run. */

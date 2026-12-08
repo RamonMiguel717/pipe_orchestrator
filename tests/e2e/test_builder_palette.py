@@ -1,4 +1,5 @@
-"""S3-01 — paleta com os tipos de ação: ícone, cor e modelo de código; `branch` e `wait` com aviso."""
+"""S3-01 — paleta com os tipos de ação: ícone, cor e modelo de código. Na Sprint 4 a lista vem do servidor
+(`GET /action-types`) e `branch`/`wait` perdem o aviso e ganham propriedades próprias (S4-10)."""
 
 from __future__ import annotations
 
@@ -43,11 +44,11 @@ TEMPLATES = {
     "notify": ("def notificar():", 'print("pipeline concluída")'),
     "step": ("def passo(entrada):", "return entrada"),
     "branch": ("def ramificar(dados):", 'return "nome_do_bloco"'),
-    "wait": ("def esperar():", "return True"),
+    "wait": ("def esperar():", "return os.path.exists("),
 }
 
 
-def test_palette_lists_every_type_with_icon_color_and_warning(live_server, page: Page):
+def test_palette_lists_every_type_with_icon_and_color(live_server, page: Page):
     open_builder(page, live_server)
     palette = page.get_by_test_id("palette")
     expect(palette.get_by_role("button")).to_have_count(9)
@@ -58,10 +59,7 @@ def test_palette_lists_every_type_with_icon_color_and_warning(live_server, page:
         expect(item.locator("svg.block-icon")).to_have_count(1)
         expect(item).to_have_css("border-left-color", accent)
         expect(item.locator(".block-node-icon")).to_have_css("background-color", accent)
-        if type_ in ("branch", "wait"):
-            expect(item).to_contain_text("semântica na Sprint 4")
-        else:
-            expect(item).not_to_contain_text("Sprint 4")
+        expect(item).not_to_contain_text("Sprint 4")
 
 
 @pytest.mark.parametrize("type_", sorted(TEMPLATES))
@@ -76,8 +74,9 @@ def test_each_type_starts_with_its_code_template(live_server, page: Page, type_:
     text = code_text(page)
     assert text.startswith(first), text
     assert piece in text, text
-    if type_ in ("branch", "wait"):
-        expect(page.get_by_test_id("block-props")).to_contain_text("semântica na Sprint 4")
+    expect(page.get_by_test_id("block-props")).not_to_contain_text("Sprint 4")
+    expect(page.get_by_test_id("prop-wait")).to_have_count(1 if type_ == "wait" else 0)
+    expect(page.get_by_test_id("prop-branch")).to_have_count(1 if type_ == "branch" else 0)
 
 
 def test_container_block_has_image_and_command_but_no_code(live_server, page: Page):

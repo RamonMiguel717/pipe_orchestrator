@@ -263,7 +263,9 @@ def docker_file_sharing(
     )
 
 
-def run_checks(home: Path, host: str, port: int, project_dirs: list[Path] | None = None) -> list[Check]:
+def run_checks(
+    home: Path, host: str, port: int, project_dirs: list[Path] | None = None, plugins: Any = None
+) -> list[Check]:
     checks: list[Check] = []
     v = sys.version_info
     checks.append(
@@ -314,7 +316,38 @@ def run_checks(home: Path, host: str, port: int, project_dirs: list[Path] | None
         sharing = docker_file_sharing([home, *(project_dirs or [])], wsl_available=bool(d.data.get("wsl")))
         if sharing is not None:
             checks.append(sharing)
+    checks.extend(plugin_checks(plugins))
     return checks
+
+
+GROUP_LABELS = {
+    "action_types": "tipo de ação",
+    "executors": "executor",
+    "connectors": "conector",
+    "alerts": "canal de alerta",
+}
+
+
+def plugin_checks(registry: Any = None) -> list[Check]:
+    """Uma linha por plugin instalado (S4-04); plugin recusado ou com erro vira aviso com o motivo."""
+    if registry is None:
+        from pipeorc.plugins.loader import load_plugins  # só aqui: o topo do doctor é biblioteca padrão
+
+        registry = load_plugins()
+    if not registry.infos:
+        return [Check("plugins", "ok", "Plugins: nenhum instalado", {"count": 0})]
+    rows: list[Check] = []
+    for info in registry.infos:
+        label = (
+            f"Plugin {info.name} ({GROUP_LABELS.get(info.group, info.group)}, {info.package} {info.version})"
+        )
+        if info.state == "ok":
+            rows.append(Check(f"plugin:{info.name}", "ok", f"{label}: carregado", info.to_dict()))
+        else:
+            rows.append(
+                Check(f"plugin:{info.name}", "warn", f"{label}: {info.state}. {info.message}", info.to_dict())
+            )
+    return rows
 
 
 def checks_as_dicts(checks: list[Check]) -> list[dict[str, Any]]:

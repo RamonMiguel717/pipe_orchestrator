@@ -13,6 +13,7 @@ import { t } from "../i18n";
 import { shortId } from "../utils/format";
 import { BlockProperties } from "./BlockProperties";
 import { BuilderCanvas } from "./BuilderCanvas";
+import { BRANCH_SKIPPED } from "./builderGraph";
 import type { CodeMarker } from "./CodeEditor";
 import { ExportDialog } from "./ExportDialog";
 import { builderReducer, initialState, type BuilderAction } from "./history";
@@ -48,7 +49,7 @@ function errorDetails(error: unknown): ValidationDetail[] {
   );
 }
 
-/** Rota `/builder/new` e `/builder/:ref` (carregada sob demanda: o Monaco só vem com ela). */
+/** Rota `/builder` (pipeline nova) e `/builder/:ref` (carregada sob demanda: o Monaco só vem com ela). */
 export default function BuilderPage() {
   const { ref } = useParams();
   if (!ref) return <BuilderEditor key="new" initial={emptyDraft()} mode="new" />;
@@ -274,7 +275,8 @@ function BuilderEditor({ initial, mode, pipeline, version }: EditorProps) {
   useSse(runId && (runLive || run.isPending) ? runEventsPath(runId) : null, onRunEvent);
   const runStates = useMemo(() => {
     const map = new Map<string, string>();
-    for (const task of run.data?.tasks ?? []) map.set(task.task_id, task.state);
+    // pulado por ramo (S4-08) aparece esmaecido no desenho, diferente do pulado por falha
+    for (const task of run.data?.tasks ?? []) map.set(task.task_id, task.branch_skipped ? BRANCH_SKIPPED : task.state);
     return map;
   }, [run.data]);
   const selectedRunTask = run.data?.tasks?.find((task) => task.task_id === selected) ?? null;

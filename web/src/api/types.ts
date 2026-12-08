@@ -2,14 +2,7 @@
 
 export type RunState = "PENDING" | "RUNNING" | "SUCCESS" | "FAILED" | "CANCELLED";
 export type TaskState =
-  | "PENDING"
-  | "QUEUED"
-  | "RUNNING"
-  | "RETRY_WAIT"
-  | "SUCCESS"
-  | "FAILED"
-  | "SKIPPED"
-  | "CANCELLED";
+  "PENDING" | "QUEUED" | "RUNNING" | "RETRY_WAIT" | "WAITING" | "SUCCESS" | "FAILED" | "SKIPPED" | "CANCELLED";
 
 export const RUN_STATES: RunState[] = ["PENDING", "RUNNING", "SUCCESS", "FAILED", "CANCELLED"];
 /** Estados em que um run ainda pode ser cancelado (S2-08). */
@@ -24,16 +17,30 @@ export function isTerminal(state: string | undefined | null): boolean {
   return state != null && TERMINAL_STATES.has(state);
 }
 
-export type ActionType =
-  | "step"
-  | "test"
-  | "extract"
-  | "transform"
-  | "load"
-  | "notify"
-  | "container"
-  | "branch"
-  | "wait";
+export type CoreActionType =
+  "step" | "test" | "extract" | "transform" | "load" | "notify" | "container" | "branch" | "wait";
+/** Tipo do núcleo ou de plugin ("prefixo.nome", ADR-0004 Emenda 1). */
+export type ActionType = CoreActionType | (string & {});
+
+/** Tipo de ação para a paleta (`GET /action-types`): os de plugin vêm com textos, ícone e modelo. */
+export interface ActionTypeOut {
+  name: string;
+  plugin: string | null;
+  label: string | null;
+  description: string | null;
+  icon: string | null;
+  color: string | null;
+  code_template: string | null;
+}
+
+export interface PluginInfo {
+  name: string;
+  group: "action_types" | "executors" | "connectors" | "alerts" | string;
+  package: string;
+  version: string;
+  state: "ok" | "recusado" | "erro" | string;
+  message: string;
+}
 
 export interface PipelineOut {
   id: string;
@@ -247,7 +254,21 @@ export interface DockerExecutor {
   image: string;
   env?: Record<string, string>;
 }
-export type ExecutorSpec = LocalExecutor | DockerExecutor;
+/** Executor de plugin: o nome tem prefixo ("prefixo.nome"), o que o separa de "local" e "docker". */
+export interface PluginExecutor {
+  kind: `${string}.${string}`;
+  config?: Record<string, unknown>;
+}
+export type ExecutorSpec = LocalExecutor | DockerExecutor | PluginExecutor;
+
+export interface WaitConfig {
+  interval_s: number;
+  max_wait_s: number;
+}
+export interface BranchConfig {
+  on_true: string[];
+  on_false: string[];
+}
 
 export interface IRTask {
   id: string;
@@ -259,6 +280,8 @@ export interface IRTask {
   params: Record<string, unknown>;
   executor: ExecutorSpec;
   code?: unknown;
+  wait?: WaitConfig | null;
+  branch?: BranchConfig | null;
 }
 
 export interface PipelineIR {
@@ -283,6 +306,8 @@ export interface AttemptOut {
   exit_code: number | null;
   error: string | null;
   has_outputs: boolean;
+  /** verificações do passo wait nesta tentativa */
+  checks?: number;
 }
 
 export interface TaskRunOut {
@@ -293,6 +318,12 @@ export interface TaskRunOut {
   max_attempts: number;
   error: string | null;
   attempts: AttemptOut[];
+  /** pulado porque o branch escolheu o outro ramo */
+  branch_skipped?: boolean;
+  /** RETRY_WAIT: quando será a próxima tentativa (ISO UTC) */
+  next_attempt_at?: string | null;
+  /** WAITING: quando será a próxima verificação (ISO UTC) */
+  next_check_at?: string | null;
 }
 
 export interface RunOut {
@@ -307,6 +338,8 @@ export interface RunOut {
   started_at: string | null;
   finished_at: string | null;
   error: string | null;
+  /** run que disparou este (gatilho "ao concluir outra pipeline") */
+  parent_run_id?: string | null;
   tasks?: TaskRunOut[] | null;
 }
 
@@ -327,7 +360,7 @@ export interface ServerInfo {
   version: string;
   data_dir: string;
   executors: ExecutorInfo[];
-  plugins: string[];
+  plugins: PluginInfo[];
   ir_version: string;
 }
 
@@ -340,4 +373,84 @@ export interface RunCreate {
 
 export interface ApiErrorBody {
   error: { code: string; message: string; details?: unknown[] };
+}
+
+/** Métricas de uma pipeline sobre os últimos N runs terminados (DoR-15). */
+export interface MetricsOut {
+  pipeline: string;
+  pipeline_id: string;
+  last: number;
+  success: number;
+  failed: number;
+  cancelled: number;
+  /** sucesso ÷ (sucesso + falha); null sem runs */
+  success_rate: number | null;
+  p50_s: number | null;
+  p95_s: number | null;
+  queued: number;
+  running: number;
+  last_run_id: string | null;
+  last_run_state: RunState | null;
+  last_run_at: string | null;
+}
+
+export interface FailedRunOut {
+  id: string;
+  pipeline: string;
+  error: string | null;
+  finished_at: string | null;
+}
+
+export interface OverviewOut {
+  pipelines: MetricsOut[];
+  recent_failures: FailedRunOut[];
+}
+
+export interface AlertChannelOut {
+  name: string;
+  plugin: string | null;
+}
+
+export interface AlertRuleIn {
+  channel: string;
+  target: string;
+  enabled?: boolean;
+}
+
+export interface AlertRuleOut {
+  id: string;
+  channel: string;
+  target: string;
+  enabled: boolean;
+  created_at: string | null;
+}
+
+export interface AlertDeliveryOut {
+  id: string;
+  rule_id: string | null;
+  run_id: string | null;
+  channel: string;
+  target: string;
+  status: "sent" | "failed";
+  error: string | null;
+  created_at: string | null;
+}
+
+export interface TriggerIn {
+  kind: "webhook" | "after_pipeline";
+  upstream?: string;
+  on?: "success" | "any";
+}
+
+export interface TriggerOut {
+  id: string;
+  kind: "webhook" | "after_pipeline";
+  upstream: string | null;
+  on: "success" | "any";
+  enabled: boolean;
+  created_at: string | null;
+  /** webhook: caminho com o token escondido */
+  path: string | null;
+  /** webhook: o token, só na resposta de criação */
+  token: string | null;
 }

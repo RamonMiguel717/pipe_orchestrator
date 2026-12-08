@@ -42,3 +42,11 @@ Mudanças em relação à v0.1: `script` → `step` (nome mais natural e é o pa
 ## Relacionados
 
 ADR-0003, ADR-0005, ADR-0012; glossário "Tipo de ação".
+
+## Emenda 1 — semântica de `branch` e `wait` e tipos de plugin (Sprint 4) — `Aceita` com a DoR da Sprint 4 (2026-12-08)
+
+Detalha a regra 2 e as linhas `branch` e `wait` da taxonomia. Ver as decisões DoR-3 a DoR-5 e DoR-8 em `docs/03-criterios-aceite/sprint-4.md`.
+
+- **`branch`:** o retorno (nome, lista de nomes, `None` ou booleano com `on_true`/`on_false`) escolhe quais dependentes diretos seguem. Os outros ficam `SKIPPED` com o motivo "ramo não escolhido", e esse motivo se propaga aos descendentes. Um passo de junção roda se pelo menos uma dependência terminou em `SUCCESS` e as outras foram puladas por ramo; as entradas que vêm do ramo pulado chegam como `None`. O run termina em `SUCCESS` se todo `SKIPPED` veio de ramo.
+- **`wait`:** a função roda de novo a cada `interval` dentro de uma única tentativa, no estado `WAITING`, até devolver verdadeiro (`SUCCESS`) ou passar de `max_wait` (`FAILED`). A vaga de concorrência é liberada entre as verificações.
+- **Tipos de plugin:** o nome tem prefixo (`exemplo.sql`). A tag é importada pelo espaço de nomes do prefixo (`from pipeorc.tags import exemplo`, depois `@exemplo.sql`), porque `pipeorc.tags.exemplo.sql` não é um nome Python válido. O contrato tem os ganchos opcionais `on_before_dispatch`, no servidor, e `on_result`, no runner.

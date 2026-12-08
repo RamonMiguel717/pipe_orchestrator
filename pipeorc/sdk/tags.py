@@ -26,8 +26,15 @@ from pipeorc.sdk.errors import TagError
 from pipeorc.sdk.secrets import SecretRef
 
 IR_VERSION = "0.1"
+WAIT_DEFAULT_INTERVAL_S = 60  # iguais aos de pipeorc.ir.models (o SDK não importa Pydantic)
+WAIT_DEFAULT_MAX_S = 3600
 TAGS: tuple[str, ...] = ("step", "test", "extract", "transform", "load", "notify", "branch", "wait")
 STEP_OPTIONS = frozenset({"name", "retries", "timeout", "docker", "executor", "params"})
+# opções próprias de alguns tipos (DoR-2, DoR-4)
+TYPE_OPTIONS: dict[str, frozenset[str]] = {
+    "wait": frozenset({"interval", "max_wait"}),
+    "branch": frozenset({"on_true", "on_false"}),
+}
 CONTAINER_OPTIONS = frozenset({"name", "retries", "timeout", "image", "command", "env", "params"})
 RESERVED_CALL_KWARGS = frozenset({"wait_for"})
 _NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -212,6 +219,48 @@ def _validate_common_options(tag: str, label: str, options: dict) -> None:
             raise TagError(msg.PARAMS_INVALID.format(step=label)) from None
 
 
+def _branch_names(value: Any) -> list[str] | None:
+    items = [value] if isinstance(value, str) else value
+    if not isinstance(items, (list, tuple)) or not all(
+        isinstance(i, str) and _NAME_RE.match(i) for i in items
+    ):
+        return None
+    return list(items)
+
+
+def _validate_type_options(tag: str, label: str, options: dict) -> None:
+    if tag == "wait":
+        for key in ("interval", "max_wait"):
+            if key in options and not (isinstance(options[key], int) and options[key] >= 1):
+                raise TagError(msg.WAIT_OPTION_INVALID.format(step=label, option=key))
+        interval = options.get("interval", WAIT_DEFAULT_INTERVAL_S)
+        if options.get("max_wait", WAIT_DEFAULT_MAX_S) < interval:
+            raise TagError(msg.WAIT_MAX_LT_INTERVAL.format(step=label))
+    if tag == "branch":
+        for key in ("on_true", "on_false"):
+            if key in options and _branch_names(options[key]) is None:
+                raise TagError(msg.BRANCH_OPTION_INVALID.format(step=label, option=key))
+
+
+def type_config(tag: str, options: dict) -> dict[str, Any]:
+    """Campos `wait`/`branch` da IR; só aparecem quando a tag recebeu as opções (Emenda 2 do ADR-0005)."""
+    if tag == "wait" and ({"interval", "max_wait"} & set(options)):
+        return {
+            "wait": {
+                "interval_s": int(options.get("interval", WAIT_DEFAULT_INTERVAL_S)),
+                "max_wait_s": int(options.get("max_wait", WAIT_DEFAULT_MAX_S)),
+            }
+        }
+    if tag == "branch" and ({"on_true", "on_false"} & set(options)):
+        return {
+            "branch": {
+                "on_true": _branch_names(options.get("on_true", [])) or [],
+                "on_false": _branch_names(options.get("on_false", [])) or [],
+            }
+        }
+    return {}
+
+
 def executor_from_options(options: dict, label: str) -> dict[str, Any]:
     if "executor" in options and "docker" in options:
         raise TagError(msg.DOCKER_AND_EXECUTOR.format(step=label))
@@ -232,17 +281,24 @@ def executor_from_options(options: dict, label: str) -> dict[str, Any]:
     raise TagError(msg.EXECUTOR_INVALID.format(step=label, got=ex))
 
 
+def make_tag(tag: str) -> Callable[..., Any]:
+    """Cria a tag de um tipo de ação; usado pelos tipos de plugin (`prefixo.nome`, DoR-8)."""
+    return _make_tag(tag)
+
+
 def _make_tag(tag: str) -> Callable[..., Any]:
     def decorator(fn: Callable[..., Any] | None = None, /, **options: Any) -> Any:
-        unknown = set(options) - STEP_OPTIONS
+        accepted = STEP_OPTIONS | TYPE_OPTIONS.get(tag, frozenset())
+        unknown = set(options) - accepted
         if unknown:
             raise TagError(
-                msg.UNKNOWN_OPTION.format(tag=tag, unknown=sorted(unknown), accepted=sorted(STEP_OPTIONS))
+                msg.UNKNOWN_OPTION.format(tag=tag, unknown=sorted(unknown), accepted=sorted(accepted))
             )
 
         def wrap(f: Callable[..., Any]) -> Callable[..., Any]:
             label = options.get("name") or f.__name__
             _validate_common_options(tag, label, options)
+            _validate_type_options(tag, label, options)
             executor_from_options(options, label)  # valida cedo
             reserved = RESERVED_CALL_KWARGS & set(inspect.signature(f).parameters)
             if reserved:
@@ -402,6 +458,7 @@ def build_dict(
             "timeout_s": n.options.get("timeout"),
             "executor": executor_from_options(n.options, label),
             "params": {**n.params, **dict(n.options.get("params") or {})},
+            **type_config(n.type, n.options),
         }
         if n.type == "container":
             task["code"] = None

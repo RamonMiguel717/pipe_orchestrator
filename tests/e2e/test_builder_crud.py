@@ -108,7 +108,7 @@ def test_leaving_with_unsaved_changes_asks_first(live_server, page: Page):
     expect(dialog).to_contain_text("Sair sem salvar?")
     dialog.get_by_role("button", name="Continuar editando").click()
     expect(dialog).to_have_count(0)
-    expect(page).to_have_url(f"{live_server.base_url}/builder/new")
+    expect(page).to_have_url(f"{live_server.base_url}/builder")
     expect(nodes(page)).to_have_count(1)
 
     page.get_by_role("link", name="Runs", exact=True).click()

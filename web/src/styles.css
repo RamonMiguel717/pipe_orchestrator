@@ -547,7 +547,9 @@ h3 {
   font: inherit;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.12s, border-color 0.12s;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
 }
 .btn:hover:not(:disabled) {
   background: var(--surface-2);
@@ -1666,6 +1668,30 @@ select:focus {
   background: var(--surface-2);
   color: var(--text-2);
 }
+/* D-25: campo desligado não parece ativo (cor, borda, cursor), em todo o construtor e nos quadros */
+.block-props select:disabled,
+.block-props input:disabled,
+.block-props textarea:disabled,
+.builder select:disabled,
+.builder input:disabled,
+.builder textarea:disabled,
+.rule-form select:disabled,
+.rule-form input:disabled {
+  background: var(--surface-2);
+  color: var(--muted);
+  border-color: var(--border);
+  cursor: not-allowed;
+  opacity: 1;
+}
+.block-props input[type="radio"]:disabled,
+.block-props input[type="checkbox"]:disabled {
+  opacity: 0.5;
+}
+.block-props input[type="radio"]:disabled + *,
+.radio-row label:has(input:disabled) {
+  color: var(--muted);
+  cursor: not-allowed;
+}
 .notice {
   margin: 0 0 12px;
   padding: 9px 14px;
@@ -1825,10 +1851,6 @@ select:focus {
 }
 .palette-text b {
   text-transform: capitalize;
-}
-.palette-warn {
-  color: var(--warn-text);
-  font-weight: 600;
 }
 .block-node-icon {
   display: inline-flex;
@@ -2166,4 +2188,187 @@ select:focus {
   border-radius: var(--radius);
   font-family: var(--mono);
   font-size: 12.5px;
+}
+
+/* Sprint 4 — Visão geral, métricas, alertas e gatilhos */
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.table-note {
+  margin: 0;
+  padding: 8px 14px 12px;
+  font-size: 12px;
+}
+.overview {
+  display: grid;
+  gap: 16px;
+}
+.metric-rate {
+  font-weight: 600;
+}
+.metric-rate-bad {
+  color: var(--danger);
+}
+.metrics-basis {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+.failure-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.failure-item {
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.failure-item:last-child {
+  border-bottom: 0;
+}
+.failure-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: inherit;
+  text-decoration: none;
+}
+.failure-link:hover .row-title {
+  text-decoration: underline;
+}
+.failure-error {
+  margin-top: 2px;
+  font-size: 12px;
+}
+.card-hint {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+.break {
+  word-break: break-all;
+}
+.grow {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.rule-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.rule-form input,
+.rule-form select {
+  font: inherit;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.rule-form input:focus,
+.rule-form select:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.rule-form label {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.callout {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.callout-warn {
+  background: var(--warn-soft);
+  border-color: #fcd34d;
+  color: var(--warn-text);
+}
+.callout-warn code {
+  color: var(--text);
+}
+.callout .btn {
+  justify-self: start;
+}
+.alert-test {
+  font-size: 12px;
+}
+.alert-test.ok {
+  color: #166534;
+}
+.alert-test.bad {
+  color: var(--danger);
+}
+.badge.state-waiting {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+.chip-run.state-WAITING {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+.row-branch-skipped td {
+  opacity: 0.55;
+}
+.row-branch-skipped:hover td,
+.row-branch-skipped.row-selected td {
+  opacity: 0.8;
+}
+/* ramo não escolhido não é erro: o motivo fica em cinza (achado da demonstração G4) */
+.row-branch-skipped .error-text {
+  color: var(--muted);
+}
+/* valor longo de parâmetro (caminho, URL) quebra dentro do quadro em vez de alargar a página */
+.card-params {
+  min-width: 0;
+}
+.card-params td:first-child code {
+  white-space: nowrap;
+}
+.card-params td + td code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.next-moment {
+  font-size: 12px;
+  margin-top: 2px;
+}
+.plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.card-run-alerts {
+  margin-bottom: 16px;
+}
+.palette-subtitle {
+  margin: 12px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.branch-table td,
+.branch-table th {
+  text-align: center;
+}
+.branch-table td:first-child {
+  text-align: left;
+}
+.block-node.branch-skipped {
+  opacity: 0.5;
+}
+.block-node.branch-skipped.selected {
+  opacity: 0.8;
 }

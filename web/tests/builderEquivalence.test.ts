@@ -101,10 +101,7 @@ describe("equivalência tags ≡ construtor da interface (S3-12)", () => {
   });
 
   it("portao_wait_for: portão automático, ordem explícita, Docker e contêiner", () => {
-    const s = new Session(
-      "portao_wait_for",
-      "O teste é portão para o resto; o aviso espera a publicação e o arquivo.",
-    )
+    const s = new Session("portao_wait_for", "O teste é portão para o resto; o aviso espera a publicação e o arquivo.")
       .add("extract", "ler_arquivo", "def ler_arquivo():\n    return []\n")
       .add("test", "conferir", "def conferir(linhas):\n    assert linhas\n")
       .link("ler_arquivo", "conferir", "linhas")

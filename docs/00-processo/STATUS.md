@@ -14,7 +14,8 @@ Atualizado em: **2026-12-08**
 | 4–6. Sprint 2 — agendamento, confiabilidade e segredos | [critérios + evidências](../03-criterios-aceite/sprint-2.md), [nota de implementação](../04-desenvolvimento/sprint-2.md), [relatório de testes](../05-testes/sprint-2.md), [retrospectiva](../06-refinamento/sprint-2.md), [CHANGELOG](../../CHANGELOG.md) | `Aprovado` | Gate da Sprint 2 aprovado em 2026-11-30; código commitado no branch `sprint-2` (DoD F7); antecipada pelo PO em 2026-11-25 |
 | 4–6. Sprint 1 — executor Docker | [critérios + evidências](../03-criterios-aceite/sprint-1.md), [nota de implementação](../04-desenvolvimento/sprint-1.md), [relatório de testes](../05-testes/sprint-1.md), [retrospectiva](../06-refinamento/sprint-1.md), [CHANGELOG](../../CHANGELOG.md) | `Aprovado` | Gate da Sprint 1 aprovado em 2026-12-06; código commitado no branch `sprint-1` e enviado ao GitHub a pedido do PO (DoD F7); escolhida pelo PO antes da Sprint 3; herdou S0-31, S2-12, D-3, D-6 e D-8 |
 | 4–6. Sprint 3 — construtor de blocos | [critérios + evidências](../03-criterios-aceite/sprint-3.md), [nota de implementação](../04-desenvolvimento/sprint-3.md), [relatório de testes](../05-testes/sprint-3.md), [CHANGELOG](../../CHANGELOG.md), [Guia do usuário](../07-entrega-final/guia-do-usuario.md) (seção do construtor), [retrospectiva](../06-refinamento/sprint-3.md) | `Aprovado` | **Gate da Sprint 3 aprovado com ressalva em 2026-12-08** (S3-13: variante Docker não rodou, Docker Desktop travado; vai para a Sprint 4); branch `sprint-3` a partir de `fora-de-sprint-2026-12-07`; versão 0.4.0 |
-| 4–6. Sprints 4 e 5 | — | Não iniciadas | — |
+| 4–6. Sprint 4 — observabilidade, alertas, plugins, `branch`/`wait` e gatilhos | [critérios + decisões de DoR](../03-criterios-aceite/sprint-4.md) (DoR-1 a DoR-15, lista fechada do S4-12), Emenda 2 do ADR-0005 e Emenda 1 do ADR-0004, [nota de implementação](../04-desenvolvimento/sprint-4.md), [relatório de testes](../05-testes/sprint-4.md), [retrospectiva](../06-refinamento/sprint-4.md), [CHANGELOG](../../CHANGELOG.md), [Guia do usuário](../07-entrega-final/guia-do-usuario.md) v0.4 | `Aprovado` | **Gate da Sprint 4 aprovado com ressalva em 2026-12-08** (D-23: variante Docker do S3-13 não rodou, Docker Desktop sem responder; vai para a Sprint 5); código commitado no branch `sprint-4` (a partir de `sprint-3`) e enviado ao GitHub a pedido do PO (DoD F7); versão 0.5.0 |
+| 4–6. Sprint 5 | — | Não iniciada | DoR depende do ambiente de produção (pendência A-4) |
 | 7. Entrega final | — | Não iniciada | — |
 
 ## Sprint 0 em números
@@ -62,6 +63,21 @@ Atualizado em: **2026-12-08**
 | Defeitos achados e corrigidos | 11 (C-14 a C-24): 2 vindos da Sprint 0 (rótulos em inglês e contraste do tipo `test`), 1 só pela demonstração (blocos ilegíveis em pipelines longas) |
 | Interface | JS principal 334 kB (102 kB gzip); Monaco 2,8 MB (736 kB gzip) carregado só no construtor |
 
+## Sprint 4 em números (gate aprovado com ressalva em 2026-12-08)
+
+| Item | Valor |
+|---|---|
+| Critérios | 12 `Aceito` (S4-01 a S4-12); ressalva: D-23 (variante Docker do S3-13) levado para a Sprint 5 |
+| Versão | 0.5.0 |
+| Herdados | D-1, D-2, D-10, D-24, D-25, D-26 e D-27 feitos; D-23 (variante Docker do S3-13) **não rodou**, Docker Desktop sem responder |
+| Testes Python | 475 passaram e 34 pulados (221 unitários, 174 integração, 6 equivalência, 83 de navegador, 25 em `tests/docker`); 33 pulados pedem Docker |
+| Testes da interface | 125 passaram (14 arquivos) |
+| Cobertura | 92 % no total; todos os pisos da DoD atendidos |
+| Demonstração G4 | Os 5 passos funcionaram; achou 5 problemas (C-30 a C-34), corrigidos antes do gate |
+| Defeitos achados e corrigidos | 10 (C-25 a C-34): o C-25 (ramo não escolhido rodava numa junção) achado pelas pipelines de referência; C-30 a C-34 pela demonstração G4 (erro do passo sem a exceção, linhas ao vivo sem hora, parâmetro longo, ramo pulado em vermelho, receptor SMTP de teste) |
+| Dependências novas | Só `prettier` (desenvolvimento da interface); nenhuma Python |
+| Interface | JS principal 354 kB (107 kB gzip) |
+
 ## Spikes (P2)
 
 | Spike | Estado | Observação |
@@ -73,9 +89,9 @@ Atualizado em: **2026-12-08**
 
 ## Próxima ação
 
-**Agente:** Sprint 3 no branch `sprint-3`: primeiro a P-1 e os débitos herdados (D-9, D-11, D-16, D-17, D-22, com tempo limite curto na checagem do Docker), depois os critérios do construtor.
+**Agente:** DoR da Sprint 5 (com D-23 como item herdado).
 
-**Product Owner:** definir o ambiente de produção (A-4) até o DoR da Sprint 5.
+**Product Owner:** decidir a P-3 (reiniciar o Docker Desktop para rodar a variante Docker do S3-13); definir o ambiente de produção (A-4) até o DoR da Sprint 5.
 
 ## Pendências abertas
 
@@ -88,6 +104,7 @@ Atualizado em: **2026-12-08**
 
 | Data | Decisão |
 |---|---|
+| 2026-12-08 | Gate da Sprint 4 aprovado com ressalva: S4-01 a S4-12 `Aceito`; D-23 (variante Docker do S3-13) vai para a Sprint 5 |
 | 2026-12-06 | Sprint 1 commitada no branch `sprint-1` e enviada ao GitHub (`origin`); A2 resolvida: o remoto existe. O branch leva junto os commits das Sprints 0 e 2 |
 | 2026-12-06 | Emenda 1 do ADR-0009 aceita; P-1 aceita (vai para a Sprint 3); P-2 aceita (D-8 fechado) |
 | 2026-12-07 | DoR da Sprint 3 aprovado (DoR-1 a DoR-11, modelos de código por tipo); Sprint 3 em andamento |
@@ -119,6 +136,8 @@ Atualizado em: **2026-12-08**
 | 2026-11-25 | Gate da Sprint 0 | **Aprovado.** 41 critérios `Aceito`, S0-31 `Ressalva`; Emenda 1 do ADR-0005 aceita. | S0-31 (memória por tarefa) vai para a Sprint 1 com S1-08. |
 | 2026-11-30 | Gate da Sprint 2 | **Aprovado.** 15 critérios `Aceito`, S2-11 e S2-12 `Ressalva`; decisões I-16 e I-18 aceitas. | S2-11: permissão da chave do cofre verificada só quando houver CI em Linux (D-7, D-18). S2-12: segredos no executor Docker vão para a Sprint 1. |
 | 2026-12-06 | Gate da Sprint 1 | **Aprovado.** 15 critérios `Aceito`; S0-31 e S2-12 atendidas. | Nenhuma. No mesmo dia: Emenda 1 do ADR-0009, P-1 e P-2 aceitas; D-22 aguarda decisão. |
+| 2026-12-08 | Gate da Sprint 3 | **Aprovado com ressalva.** 13 critérios `Aceito`, S3-13 `Ressalva`. | S3-13: variante Docker não rodou (Docker Desktop travado); vai para a Sprint 4 como D-23. |
+| 2026-12-08 | Gate da Sprint 4 | **Aprovado com ressalva.** S4-01 a S4-12 `Aceito`; D-1, D-2, D-10, D-24 a D-27 atendidos; demonstração G4 com C-30 a C-34 corrigidos antes do gate. | D-23 (variante Docker do S3-13) segue aberto e vai para a Sprint 5. |
 
 ## Registro de mudanças deste arquivo
 
@@ -148,3 +167,7 @@ Atualizado em: **2026-12-08**
 | 2026-12-07 | Página Operação na interface (operações do `pipeorc-menu.cmd` pelo navegador), a pedido do PO |
 | 2026-12-07 | Guia do usuário; exclusão de pipeline e mensagem para pasta movida, a pedido do PO |
 | 2026-12-07 | Escopo do V1 e D-22 decididos; DoR da Sprint 3 aprovado; Sprint 3 em andamento |
+| 2026-12-08 | Gate da Sprint 3 aprovado com ressalva (S3-13 Docker); código commitado no branch `sprint-3` e enviado ao GitHub |
+| 2026-12-08 | DoR da Sprint 4 aprovada (DoR-1 a DoR-15, lista fechada do S4-12, Emenda 2 do ADR-0005, Emenda 1 do ADR-0004); branch `sprint-4`; Sprint 4 em andamento |
+| 2026-12-08 | Sprint 4 implementada e verificada (versão 0.5.0); entregue para o gate |
+| 2026-12-08 | Gate da Sprint 4 aprovado com ressalva (D-23 vai para a Sprint 5); código commitado no branch `sprint-4` e enviado ao GitHub |

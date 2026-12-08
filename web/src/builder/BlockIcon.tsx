@@ -1,4 +1,5 @@
 import type { ActionType } from "../api/types";
+import { pluginType } from "../graph/pluginTypes";
 
 /** Ícone por tipo de ação (S3-01): traços simples em SVG, na cor do texto. */
 const PATHS: Record<ActionType, string> = {
@@ -22,8 +23,26 @@ const PATHS: Record<ActionType, string> = {
   wait: "M4 2h8M4 14h8M5 2c0 3 6 4 6 6s-6 3-6 6M11 2c0 3-6 4-6 6s6 3 6 6",
 };
 
+/** Ícones que um plugin pode pedir pelo nome (DoR-8: conjunto fixo; nome desconhecido usa o do `step`). */
+const NAMED: Record<string, string> = {
+  database: PATHS.load!,
+  mail: "M2 4h12v8H2zM2 4l6 5 6-5",
+  clock: "M8 2a6 6 0 100 12A6 6 0 008 2zM8 5v3l2 2",
+  globe: "M8 2a6 6 0 100 12A6 6 0 008 2zM2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12",
+  file: "M4 2h5l3 3v9H4zM9 2v3h3",
+  code: "M6 4L2 8l4 4M10 4l4 4-4 4",
+  cloud: "M4.5 12a3 3 0 01-.5-6 4 4 0 017.6-1A3 3 0 0112 12z",
+};
+
+function iconPath(type: string): string {
+  const core = PATHS[type as ActionType];
+  if (core) return core;
+  const icon = pluginType(type)?.icon ?? "";
+  return NAMED[icon] ?? PATHS[icon as ActionType] ?? PATHS.step!;
+}
+
 export function BlockIcon({ type, size = 16 }: { type: ActionType | string; size?: number }) {
-  const d = PATHS[type as ActionType] ?? PATHS.step;
+  const d = iconPath(type);
   return (
     <svg
       className="block-icon"

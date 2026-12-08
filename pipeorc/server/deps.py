@@ -11,6 +11,8 @@ from fastapi import Request
 from sqlalchemy.orm import Session, sessionmaker
 
 if TYPE_CHECKING:
+    from pipeorc.plugins.loader import PluginRegistry
+    from pipeorc.server.alerts.service import AlertService
     from pipeorc.server.config import Settings
     from pipeorc.server.engine.manager import RunManager
     from pipeorc.server.events.bus import EventBus
@@ -31,6 +33,8 @@ class AppState:
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     # encerra o servidor com calma (definido por quem roda o uvicorn); None = este processo não se controla
     request_shutdown: Callable[[], None] | None = None
+    plugins: PluginRegistry | None = None  # carregados na partida (S4-04)
+    alerts: AlertService | None = None
 
 
 def get_state(request: Request) -> AppState:

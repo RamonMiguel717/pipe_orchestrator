@@ -4,6 +4,33 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). 
 
 ## [Não lançado]
 
+## [0.5.0] — Sprint 4: operação e extensibilidade (2026-12-08, gate aprovado com ressalva em 2026-12-08)
+
+### Adicionado
+- **Visão geral** (`/overview`), primeiro item do menu e página inicial: taxa de sucesso, duração p50/p95, fila e último run por pipeline, e os 10 últimos runs com falha; o detalhe da pipeline ganha o mesmo quadro. API: `GET /api/v1/pipelines/<nome>/metrics` e `GET /api/v1/metrics` (S4-01).
+- **Alertas de falha** por e-mail (SMTP) e webhook, configurados por pipeline na interface, na CLI (`pipeorc alerts`) e na API; o alerta traz o passo que falhou, o erro, o fim do log e o link do run; cada envio fica registrado no run e falha no envio não afeta o run; botão e comando para testar (S4-02, S4-03). Configuração `[alerts.smtp]` e `[server] public_url`.
+- **Plugins** por entry points (`pipeorc.action_types`, `pipeorc.executors`, `pipeorc.connectors`, `pipeorc.alerts`): plugin com erro ou versão incompatível fica de fora e aparece em `/info` e no `doctor`; contratos em `pipeorc.plugins` e teste de conformidade em `pipeorc.plugins.testing`; tipos de plugin na paleta do construtor (`GET /api/v1/action-types`) e como tag (`from pipeorc.tags import exemplo`); `pipeorc.connect()` (S4-04 a S4-07).
+- Plugin de exemplo em `exemplos/plugin-exemplo/` com o tipo `exemplo.sql` e guia passo a passo (S4-06).
+- **`branch`** decide os ramos pelo retorno (nome, lista, `None` ou `True`/`False` com `on_true`/`on_false`); ramos não escolhidos ficam pulados e esmaecidos na interface; junção roda com `None` do ramo pulado (S4-08).
+- **`wait`** verifica a condição a cada intervalo, numa tentativa só, até devolver verdadeiro ou estourar a espera máxima (`@wait(interval=, max_wait=)`); estado "Aguardando condição" com a próxima verificação (S4-09).
+- Construtor: propriedades de `wait` (Intervalo, Espera máxima) e `branch` (Se verdadeiro, Se falso), sem o aviso "semântica na Sprint 4" (S4-10).
+- **Gatilhos:** webhook de entrada `POST /api/v1/hooks/<pipeline>/<token>` com parâmetros no corpo, e "ao concluir outra pipeline" (com sucesso ou qualquer término), pela interface, pela CLI (`pipeorc triggers`) e pela API; o run mostra qual run o disparou (S4-11).
+- Hora da próxima tentativa em `RETRY_WAIT` na API e na interface (D-10).
+
+### Alterado
+- A pipeline nova abre em `/builder`; `/builder/<nome>` serve só às existentes, inclusive uma chamada `new` (D-24).
+- `pipeorc logs <run> --follow` sem passo segue todos ao mesmo tempo, com o nome do passo no início da linha (D-2).
+- Campo desligado no construtor tem cor e cursor de desligado (D-25).
+- `prettier` 3.10.2 fixo na interface e conferido no `check` (D-26).
+- O comando `pipeorc` aponta para `pipeorc.cli.main:main`; instalações existentes precisam reinstalar o pacote (a operação Atualizar já faz isso).
+
+### Corrigido
+- `pipeorc ... | more` fechado antes do fim não mostra mais traceback, inclusive no Windows (D-1).
+- O token do servidor de teste não aparece mais nas mensagens de erro dos testes (D-27).
+- O erro de um passo, na página do run e nos alertas, é a exceção do código (ex.: `ConnectionError: a API não respondeu`), com segredos mascarados, e não mais só o código de saída.
+- Linhas de log acompanhadas ao vivo, na interface e em `pipeorc logs --follow`, trazem a hora no começo, como as já gravadas.
+- Parâmetro longo não alarga mais a página do run; o motivo de um ramo pulado aparece em cinza, não como erro.
+
 ## [0.4.0] — Sprint 3: construtor de blocos (2026-12-07 a 2026-12-08, gate aprovado com ressalva em 2026-12-08)
 
 Inclui também o trabalho fora de sprint feito entre as Sprints 1 e 3 a pedido do PO (página Operação, Guia do usuário, exclusão de pipeline). Ressalva do gate: a variante Docker do S3-13 não rodou (Docker Desktop travado) e vai para a Sprint 4.

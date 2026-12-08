@@ -12,10 +12,13 @@ import {
 } from "../api/queries";
 import type { PipelineOut } from "../api/types";
 import { useLiveRefresh } from "../api/useLiveRefresh";
+import { AlertsCard } from "../components/AlertsCard";
 import { DeletePipelineButton } from "../components/DeletePipelineButton";
 import { MaxParallelRunsEditor } from "../components/MaxParallelRunsEditor";
+import { MetricsCard } from "../components/MetricsCard";
 import { RunButton } from "../components/RunButton";
 import { SchedulesCard } from "../components/SchedulesCard";
+import { TriggersCard } from "../components/TriggersCard";
 import { Card, EmptyState, ErrorBox, KeyValue, Loading, PageHeader, StateBadge } from "../components/ui";
 import { t, triggerLabel } from "../i18n";
 import { formatDateTime, formatDuration, formatValue, shortId } from "../utils/format";
@@ -76,6 +79,7 @@ export function PipelineDetailPage() {
     if (kinds.has("run.state")) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.recentRuns(pipelineName) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.lastRun(pipelineName) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.pipelineMetrics(ref) });
     }
     if ([...kinds].some((kind) => kind.startsWith("schedule.")) && pipelineId) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.schedules(pipelineId) });
@@ -133,7 +137,8 @@ export function PipelineDetailPage() {
           items={[
             {
               label: t("pipeline.latestVersion"),
-              value: p.latest_version != null ? t("pipelines.version", { number: p.latest_version }) : t("common.empty"),
+              value:
+                p.latest_version != null ? t("pipelines.version", { number: p.latest_version }) : t("common.empty"),
             },
             { label: t("pipeline.nextFire"), value: <NextFire pipeline={p} /> },
             {
@@ -152,7 +157,9 @@ export function PipelineDetailPage() {
 
       <Card
         title={selectedVersion != null ? t("pipeline.graph.title", { number: selectedVersion }) : t("pipeline.title")}
-        actions={ir.data ? <span className="muted">{t("pipeline.graph.tasks", { count: ir.data.tasks.length })}</span> : null}
+        actions={
+          ir.data ? <span className="muted">{t("pipeline.graph.tasks", { count: ir.data.tasks.length })}</span> : null
+        }
         className="card-graph"
       >
         {selectedVersion == null ? (
@@ -168,7 +175,14 @@ export function PipelineDetailPage() {
         )}
       </Card>
 
+      <MetricsCard pipeline={ref} />
+
       <SchedulesCard pipeline={p} pipelineRef={ref} />
+
+      <div className="grid-2">
+        <AlertsCard pipelineRef={ref} />
+        <TriggersCard pipeline={p.name} pipelineRef={ref} />
+      </div>
 
       <div className="grid-2">
         <Card title={t("pipeline.params.title")}>
@@ -215,29 +229,33 @@ export function PipelineDetailPage() {
                 </tr>
               </thead>
               <tbody>
-                {[...versions.data].sort((a, b) => b.number - a.number).map((v) => (
-                  <tr key={v.number} className={v.number === selectedVersion ? "row-selected" : undefined}>
-                    <td>
-                      {t("pipelines.version", { number: v.number })}{" "}
-                      {v.number === latest && <span className="chip chip-soft">{t("pipeline.versions.current")}</span>}
-                    </td>
-                    <td>{v.task_count}</td>
-                    <td>{formatDateTime(v.created_at)}</td>
-                    <td>
-                      <code title={v.ir_hash}>{shortId(v.ir_hash, 12)}</code>
-                    </td>
-                    <td className="cell-actions">
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => setSearchParams(v.number === latest ? {} : { v: String(v.number) })}
-                        disabled={v.number === selectedVersion}
-                      >
-                        {t("pipeline.versions.view")}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {[...versions.data]
+                  .sort((a, b) => b.number - a.number)
+                  .map((v) => (
+                    <tr key={v.number} className={v.number === selectedVersion ? "row-selected" : undefined}>
+                      <td>
+                        {t("pipelines.version", { number: v.number })}{" "}
+                        {v.number === latest && (
+                          <span className="chip chip-soft">{t("pipeline.versions.current")}</span>
+                        )}
+                      </td>
+                      <td>{v.task_count}</td>
+                      <td>{formatDateTime(v.created_at)}</td>
+                      <td>
+                        <code title={v.ir_hash}>{shortId(v.ir_hash, 12)}</code>
+                      </td>
+                      <td className="cell-actions">
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => setSearchParams(v.number === latest ? {} : { v: String(v.number) })}
+                          disabled={v.number === selectedVersion}
+                        >
+                          {t("pipeline.versions.view")}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           )}

@@ -3,9 +3,9 @@
 | Campo | Valor |
 |---|---|
 | Status | `Em validação` — entregue para leitura do Product Owner |
-| Versão | 0.3 |
-| Data | 2026-12-07 |
-| Vale para | pipeorc 0.4.0, no Windows (confira com `pipeorc --version`) |
+| Versão | 0.4 |
+| Data | 2026-12-08 |
+| Vale para | pipeorc 0.5.0, no Windows (confira com `pipeorc --version`) |
 
 Este guia é para quem vai **usar** o pipeorc: escrever uma pipeline, colocá-la no sistema, rodar, acompanhar e atualizar. Quem vai mexer no código do próprio pipeorc encontra o resto no [README](../../README.md).
 
@@ -18,8 +18,8 @@ Este guia é para quem vai **usar** o pipeorc: escrever uma pipeline, colocá-la
 5. [Atualizar uma pipeline](#5-atualizar-uma-pipeline)
 6. [Incluir mais pipelines](#6-incluir-mais-pipelines) (inclui o construtor de blocos)
 7. [Referência: como escrever uma pipeline](#7-referência-como-escrever-uma-pipeline)
-8. [Agendamentos](#8-agendamentos)
-9. [Acompanhar, investigar e limpar runs](#9-acompanhar-investigar-e-limpar-runs)
+8. [Agendamentos e gatilhos](#8-agendamentos-e-gatilhos)
+9. [Acompanhar, investigar e limpar runs](#9-acompanhar-investigar-e-limpar-runs) (inclui a Visão geral e os alertas)
 10. [Problemas comuns](#10-problemas-comuns)
 11. [O que ainda não existe](#11-o-que-ainda-não-existe)
 12. [Resumo dos comandos](#12-resumo-dos-comandos)
@@ -463,10 +463,12 @@ Limites: 64 KB de código por bloco e 100 blocos por pipeline. Um nome usado por
 | `@load` | Gravar ou publicar o resultado | |
 | `@notify` | Avisar alguém | |
 | `@step` | Qualquer outra coisa | |
+| `@branch` | Escolher por qual caminho o fluxo segue | Veja [Ramificação](#ramificação-branch) |
+| `@wait(interval=, max_wait=)` | Esperar uma condição (arquivo chegar, tabela atualizar) | Veja [Espera por condição](#espera-por-condição-wait) |
 | `@container(image=..., command=...)` | Rodar um comando numa imagem Docker, sem Python | Precisa do Docker Desktop. Exemplo em [exemplos/etl_docker.py](../../exemplos/etl_docker.py) |
 | `@pipeline` | A função que descreve o fluxo | Opções: `name=`, `schedule=`, `description=` (sem `description`, vale a docstring) |
 
-Fora o `@test`, as tags só mudam a cor e o rótulo no grafo: todas executam do mesmo jeito. `@branch` e `@wait` também são aceitas e, hoje, se comportam como `@step`.
+Fora `@test`, `@branch` e `@wait`, as tags só mudam a cor e o rótulo no grafo: todas executam do mesmo jeito. Plugins instalados podem acrescentar tipos (veja [Plugins](#plugins)).
 
 ### Opções de um passo
 
@@ -480,6 +482,44 @@ Fora o `@test`, as tags só mudam a cor e o rótulo no grafo: todas executam do 
 | `timeout` | segundos, inteiro ≥ 1 | Interrompe o passo que passar do tempo |
 | `name` | texto | Nome do passo, se não quiser o nome da função |
 | `docker` | nome de imagem, ex. `"python:3.12-slim"` | Roda o passo num contêiner Docker. A imagem precisa ter as bibliotecas que o passo usa |
+
+### Ramificação (`@branch`)
+
+O passo `@branch` decide, pelo que devolve, quais dos passos **logo depois dele** seguem. Os outros ficam **Pulado** (esmaecidos na interface, com "ramo não escolhido" na dica), junto com o que vem depois deles. O run termina com **Sucesso** mesmo assim.
+
+| O passo devolve | Segue |
+|---|---|
+| O nome de um passo (`"grande"`) | Só esse passo |
+| Uma lista de nomes (`["a", "b"]`) | Esses passos |
+| `None` | Nenhum |
+| `True` ou `False` | Os passos listados em `on_true` ou em `on_false` |
+
+```python
+@branch
+def decidir(n):
+    return "grande" if n > 3 else "pequeno"
+
+
+@branch(on_true="aprovar", on_false=["recusar"])
+def conferir(valor):
+    return valor >= 3
+```
+
+No fluxo, ligue cada ramo ao `branch`, passando o resultado ou com `wait_for=`: `grande(escolha)` e `pequeno(wait_for=escolha)`. Um passo que recebe dados de dois ramos (junção) roda com `None` no lugar do ramo pulado.
+
+### Espera por condição (`@wait`)
+
+O passo `@wait` roda a cada `interval` segundos até devolver verdadeiro, ou até passar de `max_wait` segundos (aí falha, sem novas tentativas). Os padrões são 60 s e 3600 s.
+
+```python
+@wait(interval=60, max_wait=7200)
+def arquivo_pronto(caminho):
+    import os
+
+    return os.path.exists(caminho)
+```
+
+Entre uma verificação e outra o passo fica **Aguardando condição**, não ocupa vaga de execução, e a página do run mostra a hora da próxima verificação e quantas já foram feitas. Cada verificação aparece no log.
 
 ### O corpo da `@pipeline`
 
@@ -564,9 +604,30 @@ Por padrão, cada pipeline roda **um run por vez**; outros ficam na fila. Para p
 pipeorc configure vendas_diarias --max-parallel-runs 2
 ```
 
+### Plugins
+
+Plugins são pacotes Python que acrescentam tipos de passo, executores, conectores ou canais de alerta. Instale no Python do pipeorc e reinicie o servidor:
+
+```powershell
+.venv\Scripts\python -m pip install C:\caminho\do\plugin
+```
+
+Os tipos do plugin aparecem na paleta do construtor, na seção **De plugins**, e no código como tag com o prefixo do plugin:
+
+```python
+from pipeorc.tags import exemplo
+
+
+@exemplo.sql
+def total(con):
+    ...
+```
+
+`pipeorc doctor` lista os plugins carregados e, para os que ficaram de fora, o motivo (erro ao importar, versão do pipeorc incompatível). Um plugin com problema não impede o servidor de subir. Há um plugin de exemplo, com o passo a passo para criar o seu, em [exemplos/plugin-exemplo](../../exemplos/plugin-exemplo/README.md).
+
 ---
 
-## 8. Agendamentos
+## 8. Agendamentos e gatilhos
 
 Há duas formas de agendar:
 
@@ -602,6 +663,21 @@ pipeorc schedules list
 
 **Agendamentos só disparam com o servidor ligado.**
 
+### Gatilhos
+
+Além do horário, um run pode ser disparado por:
+
+| Gatilho | Como criar | Como funciona |
+|---|---|---|
+| **Webhook** | Detalhe da pipeline → quadro **Gatilhos** → **Novo webhook**, ou `pipeorc triggers add <nome> --webhook` | O sistema mostra uma URL **uma vez só**; guarde-a. Um `POST` nessa URL dispara um run; o corpo JSON, se houver, vira os parâmetros (`{"arquivo_vendas": "dados/outro.csv"}`). A URL já leva o token: não precisa do token do servidor |
+| **Ao concluir outra pipeline** | Quadro **Gatilhos** → **Rodar ao concluir**, ou `pipeorc triggers add <nome> --after <outra>` | Roda esta pipeline quando a outra terminar com sucesso; com `--on any` (ou "qualquer término" na tela), roda em qualquer resultado. O run mostra "outra pipeline: run X", com link |
+
+```powershell
+pipeorc triggers list vendas_diarias
+```
+
+Perdeu a URL do webhook? Remova o gatilho (`pipeorc triggers rm vendas_diarias <id>`) e crie outro. Gatilhos que formariam um ciclo (A dispara B, que dispara A) são recusados.
+
 ---
 
 ## 9. Acompanhar, investigar e limpar runs
@@ -612,15 +688,49 @@ pipeorc schedules list
 |---|---|
 | Pendente / Na fila | Esperando a vez (limite de runs simultâneos ou passos anteriores) |
 | Executando | Rodando agora |
-| Aguardando nova tentativa | Falhou e vai tentar de novo (`retries`) |
+| Aguardando nova tentativa | Falhou e vai tentar de novo (`retries`); a página do run mostra quando |
+| Aguardando condição | Passo `@wait` esperando a próxima verificação |
 | Sucesso | Terminou bem |
 | Falhou | Deu erro (o run falha se algum passo falhar) |
-| Pulado | O passo não rodou porque um passo anterior falhou |
+| Pulado | O passo não rodou porque um passo anterior falhou, ou porque o `@branch` escolheu outro ramo (esmaecido) |
 | Cancelado | Alguém cancelou |
+
+### Visão geral
+
+A página **Visão geral** (primeiro item do menu, e a que abre primeiro) mostra, para cada pipeline, a taxa de sucesso e as durações típica (p50) e longa (p95) dos últimos 50 runs, quantos estão na fila e o último run; embaixo, os 10 últimos runs com falha, com link. O detalhe de cada pipeline tem o mesmo quadro, **Métricas**.
+
+### Alertas de falha
+
+Para ser avisado quando um run falhar, abra o detalhe da pipeline → quadro **Alertas** → escolha **E-mail** ou **Webhook**, informe o destino e adicione. Use **Testar** para conferir. Pela linha de comando:
+
+```powershell
+pipeorc alerts add vendas_diarias email voce@empresa.com
+```
+
+```powershell
+pipeorc alerts test <id>
+```
+
+O alerta traz a pipeline, o passo que falhou, o erro, o fim do log e o link do run. Cada envio fica registrado na página do run; se o envio falhar, o run não muda. O destino pode vir do cofre: `${secret:NOME}`.
+
+O e-mail precisa do servidor de saída no `config.toml` da pasta de dados (reinicie o servidor depois):
+
+```toml
+[alerts.smtp]
+host = "smtp.empresa.com"
+port = 587
+user = "pipeorc@empresa.com"
+password = "${secret:SMTP_SENHA}"
+sender = "pipeorc@empresa.com"
+tls = "starttls"   # starttls, ssl ou none
+
+[server]
+public_url = "http://servidor:7421"   # endereço usado no link do alerta
+```
 
 ### Quando um run falha
 
-1. Abra o run na interface (**Runs** → o run) e clique no passo com **Falhou**. O log mostra o erro, começando pela linha do **seu** código.
+1. Abra o run na interface (**Runs** → o run) e clique no passo com **Falhou**. A coluna **Erro** mostra a exceção (`ConnectionError: ...`); o log mostra o erro completo, começando pela linha do **seu** código.
 2. Pela linha de comando:
 
 ```powershell
@@ -668,7 +778,11 @@ Depois rode sem `--dry-run`. `--keep N` mantém os N runs mais recentes de cada 
 | `SyntaxWarning: invalid escape sequence` no log | Caminho com `\` num texto comum do Python | Use `/`, `Path(...)` ou `r"..."` |
 | A saída não aparece onde esperava | Caminho relativo à pasta errada | Use `Path(__file__).resolve().parent`; o último passo pode devolver o caminho gravado |
 | Registrar uma pasta cria várias versões seguidas da mesma pipeline, ou a versão atual mostra passos de outro arquivo | Dois arquivos com `@pipeline` de mesmo nome | Dê nomes diferentes (`@pipeline(name="...")`) ou tire a cópia da pasta, e registre de novo o arquivo certo |
-| O agendamento não disparou | Servidor desligado no horário, ou agendamento desabilitado | `pipeorc schedules list`; veja "Disparos perdidos" na [seção 8](#8-agendamentos) |
+| O agendamento não disparou | Servidor desligado no horário, ou agendamento desabilitado | `pipeorc schedules list`; veja "Disparos perdidos" na [seção 8](#8-agendamentos-e-gatilhos) |
+| O alerta não chegou | `[alerts.smtp]` ausente ou errado, ou o webhook recusou | **Testar** no quadro Alertas mostra o erro; o envio também aparece na página do run |
+| O webhook de entrada responde 404 | Token errado ou gatilho removido | Crie outro webhook |
+| Um tipo de plugin não aparece na paleta | Plugin não instalado no Python do pipeorc, ou recusado | `pipeorc doctor` mostra o motivo; reinicie o servidor depois de instalar |
+| `pipeorc` dá erro ao iniciar depois de atualizar o código | O ponto de entrada mudou na 0.5.0 | Menu opção **Atualizar**, ou `.venv\Scripts\python -m pip install -e .` |
 | O menu e o terminal mostram dados diferentes, ou o banco acusa `database disk image is malformed` | Duas pastas de dados. Programas instalados como pacote do Windows (MSIX) enxergam uma cópia privada de `%LOCALAPPDATA%` | Defina a variável de usuário `PIPEORC_HOME` com uma pasta fora de `AppData` e use só ela; `pipeorc doctor` mostra a pasta em uso |
 | Qualquer outra coisa | | `pipeorc doctor` e o fim do `server.log` na pasta de dados |
 
@@ -676,9 +790,10 @@ Depois rode sem `--dry-run`. `--keep N` mantém os N runs mais recentes de cada 
 
 ## 11. O que ainda não existe
 
-O pipeorc está em desenvolvimento (versão 0.4.0). Hoje:
+O pipeorc está em desenvolvimento (versão 0.5.0). Hoje:
 
-- **Ramificação e espera no construtor** aparecem na paleta, mas ainda não mudam o fluxo (Sprint 4).
+- **O construtor não edita executores de plugin**: mostra e preserva o que veio do código.
+- **Gatilho "ao concluir outra pipeline" não tem tag no código**: crie pela interface, pela CLI ou pela API.
 - **Pipeline do construtor não vira arquivo `.py`.** A exportação dá a IR em YAML ou JSON, não o código com tags.
 - **Parâmetros e segredos não são editados pela interface.** Use `pipeorc run ... -p` e `pipeorc secrets`.
 - **Um só Python para todas as pipelines.** Projetos com bibliotecas em versões incompatíveis entre si não convivem; nesse caso, rode o passo em Docker (`docker="imagem"`).
@@ -696,11 +811,13 @@ O pipeorc está em desenvolvimento (versão 0.4.0). Hoje:
 | Listar e detalhar pipelines | `pipeorc pipelines` · `pipeorc show <nome>` |
 | Excluir uma pipeline (com versões, agendamentos e runs) | `pipeorc delete <nome>` |
 | Executar e acompanhar | `pipeorc run <nome> [-p chave=valor] --watch` |
-| Ver runs e logs | `pipeorc runs` · `pipeorc logs <id> [passo] [--follow]` |
+| Ver runs e logs | `pipeorc runs` · `pipeorc logs <id> [passo] [--follow]` (sem passo, `--follow` segue todos) |
 | Cancelar um run | `pipeorc runs cancel <id>` |
 | Limpar runs antigos | `pipeorc runs prune --keep N [--dry-run]` |
 | Segredos | `pipeorc secrets set NOME` · `pipeorc secrets list` · `pipeorc secrets rm NOME` |
 | Agendamentos | `pipeorc schedules list` · `add <nome> "<cron>"` · `enable <id>` · `disable <id>` · `rm <id>` |
+| Gatilhos | `pipeorc triggers list <nome>` · `add <nome> --webhook` · `add <nome> --after <outra> [--on any]` · `rm <nome> <id>` |
+| Alertas de falha | `pipeorc alerts list <nome>` · `channels` · `add <nome> <canal> <destino>` · `test <id>` · `rm <nome> <id>` |
 | Runs simultâneos | `pipeorc configure <nome> --max-parallel-runs N` |
 | Diagnóstico | `pipeorc doctor` |
 | Ajuda de qualquer comando | `pipeorc <comando> --help` |

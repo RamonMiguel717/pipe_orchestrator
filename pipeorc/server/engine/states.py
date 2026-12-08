@@ -18,6 +18,7 @@ class TaskState(StrEnum):
     QUEUED = "QUEUED"
     RUNNING = "RUNNING"
     RETRY_WAIT = "RETRY_WAIT"
+    WAITING = "WAITING"  # wait: entre uma verificação e outra (DoR-3)
     SUCCESS = "SUCCESS"
     FAILED = "FAILED"
     SKIPPED = "SKIPPED"

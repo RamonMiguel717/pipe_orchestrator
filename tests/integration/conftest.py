@@ -7,7 +7,7 @@ import socket
 import threading
 import time
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -32,7 +32,7 @@ def free_port() -> int:
 @dataclass
 class ServerHandle:
     base_url: str
-    token: str
+    token: str = field(repr=False)  # D-27: não aparece em mensagens de erro e logs
     home: pathlib.Path
     settings: Settings
     server: uvicorn.Server
@@ -60,8 +60,9 @@ TEST_DEFAULTS: dict[str, Any] = {"retry_backoff_base_s": 0.2, "retry_backoff_max
 
 def start_server(home: pathlib.Path, token: str, **overrides: Any) -> tuple[ServerHandle, threading.Thread]:
     port = overrides.pop("port", None) or free_port()  # porta fixa: religar "o mesmo" servidor (D-11)
+    plugins = overrides.pop("plugins", None)  # registro de plugins pronto (S4-04); None = entry points reais
     settings = load_settings(home, port=port, **{**TEST_DEFAULTS, **overrides})
-    app = create_app(settings)
+    app = create_app(settings, plugins=plugins)
     config = uvicorn.Config(
         app,
         host="127.0.0.1",

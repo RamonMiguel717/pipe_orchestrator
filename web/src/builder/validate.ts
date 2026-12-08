@@ -7,6 +7,7 @@ import { t } from "../i18n";
 import {
   BLOCK_NAME_RE,
   byteSize,
+  directDependents,
   MAX_BLOCK_BYTES,
   MAX_BLOCKS,
   PIPELINE_NAME_RE,
@@ -69,6 +70,28 @@ export function wouldCycle(blocks: readonly Block[], source: string, target: str
     }
   }
   return false;
+}
+
+/** `wait` com espera máxima menor que o intervalo; `branch` apontando para quem não depende dele. */
+function checkTypeConfig(blocks: readonly Block[], block: Block): string[] {
+  const out: string[] = [];
+  if (block.type === "wait" && block.wait) {
+    const { interval_s: interval, max_wait_s: max } = block.wait;
+    if (!Number.isInteger(interval) || interval < 1 || !Number.isInteger(max) || max < 1) {
+      out.push(t("builder.problem.waitInvalid", { block: block.id }));
+    } else if (max < interval) {
+      out.push(t("builder.problem.waitMax", { block: block.id }));
+    }
+  }
+  if (block.type === "branch" && block.branch) {
+    const deps = new Set(directDependents(blocks, block.id));
+    for (const id of [...block.branch.on_true, ...block.branch.on_false]) {
+      if (!deps.has(id)) out.push(t("builder.problem.branchTarget", { block: block.id, other: id }));
+    }
+    const both = block.branch.on_true.filter((id) => block.branch!.on_false.includes(id));
+    for (const id of both) out.push(t("builder.problem.branchBoth", { block: block.id, other: id }));
+  }
+  return out;
 }
 
 function checkBlock(block: Block, known: Set<string>): Problem[] {
@@ -152,7 +175,10 @@ export function validateDraft(draft: PipelineDraft): Problem[] {
   }
 
   const known = new Set(draft.blocks.map((b) => b.id));
-  for (const block of draft.blocks) problems.push(...checkBlock(block, known));
+  for (const block of draft.blocks) {
+    problems.push(...checkBlock(block, known));
+    for (const message of checkTypeConfig(draft.blocks, block)) problems.push({ block: block.id, message });
+  }
 
   const cycle = cycleBlocks(draft.blocks);
   if (cycle.length > 0) {

@@ -4,6 +4,7 @@ import { Layout } from "./components/Layout";
 import { Loading } from "./components/ui";
 import { t } from "./i18n";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { OverviewPage } from "./pages/OverviewPage";
 import { PipelineDetailPage } from "./pages/PipelineDetailPage";
 import { PipelinesPage } from "./pages/PipelinesPage";
 import { RunDetailPage } from "./pages/RunDetailPage";
@@ -25,10 +26,12 @@ export function App() {
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route index element={<Navigate to="/pipelines" replace />} />
+        <Route index element={<Navigate to="/overview" replace />} />
+        <Route path="/overview" element={<OverviewPage />} />
         <Route path="/pipelines" element={<PipelinesPage />} />
         <Route path="/pipelines/:ref" element={<PipelineDetailPage />} />
-        <Route path="/builder/new" element={<Builder />} />
+        {/* D-24: a pipeline nova abre em /builder; /builder/:ref é só para as existentes (inclusive uma chamada "new") */}
+        <Route path="/builder" element={<Builder />} />
         <Route path="/builder/:ref" element={<Builder />} />
         <Route path="/runs" element={<RunsPage />} />
         <Route path="/runs/:id" element={<RunDetailPage />} />

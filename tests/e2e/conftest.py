@@ -39,9 +39,9 @@ def skip_without_ui() -> None:
         pytest.skip(UI_MISSING_REASON, allow_module_level=True)
 
 
-def open_ui(page, server: ServerHandle, path: str = "/", *, with_token: bool = True):
+def open_ui(page, server: ServerHandle, path: str = "/pipelines", *, with_token: bool = True):
     """Abre a interface como `pipeorc ui` faz: base_url + caminho + #token=… (quando pedido)."""
-    url = f"{server.base_url}{path}"
+    url = f"{server.base_url}{path}"  # padrão na lista de pipelines: desde a S4-01, `/` abre a Visão geral
     if with_token:
         url += f"#token={server.token}"
     page.goto(url)

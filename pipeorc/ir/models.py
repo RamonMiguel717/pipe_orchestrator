@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
 
 IR_VERSION = "0.1"
 ACTION_TYPES: tuple[str, ...] = (
@@ -18,7 +18,15 @@ ACTION_TYPES: tuple[str, ...] = (
     "branch",
     "wait",
 )
-ActionType = Literal["step", "test", "extract", "transform", "load", "notify", "container", "branch", "wait"]
+CoreActionType = Literal[
+    "step", "test", "extract", "transform", "load", "notify", "container", "branch", "wait"
+]
+# tipo ou executor de plugin: prefixo.nome (Emenda 2 do ADR-0005)
+PLUGIN_NAME_PATTERN = r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$"
+PluginActionType = Annotated[str, Field(pattern=PLUGIN_NAME_PATTERN)]
+ActionType = CoreActionType | PluginActionType
+WAIT_DEFAULT_INTERVAL_S = 60
+WAIT_DEFAULT_MAX_S = 3600
 
 
 class _Strict(BaseModel):
@@ -35,7 +43,42 @@ class DockerExecutor(_Strict):
     env: dict[str, str] = Field(default_factory=dict)
 
 
-ExecutorSpec = Annotated[LocalExecutor | DockerExecutor, Field(discriminator="kind")]
+class PluginExecutor(_Strict):
+    kind: str = Field(pattern=PLUGIN_NAME_PATTERN)
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+def _executor_tag(value: Any) -> str:
+    kind = value.get("kind", "local") if isinstance(value, dict) else getattr(value, "kind", "local")
+    return kind if kind in ("local", "docker") else "plugin"
+
+
+ExecutorSpec = Annotated[
+    Annotated[LocalExecutor, Tag("local")]
+    | Annotated[DockerExecutor, Tag("docker")]
+    | Annotated[PluginExecutor, Tag("plugin")],
+    Discriminator(_executor_tag),
+]
+
+
+class WaitConfig(_Strict):
+    """`@wait(interval=…, max_wait=…)`: verificação a cada `interval_s` até `max_wait_s` (DoR-2)."""
+
+    interval_s: int = Field(WAIT_DEFAULT_INTERVAL_S, ge=1)
+    max_wait_s: int = Field(WAIT_DEFAULT_MAX_S, ge=1)
+
+    @model_validator(mode="after")
+    def _check(self) -> WaitConfig:
+        if self.max_wait_s < self.interval_s:
+            raise ValueError("wait: max_wait_s precisa ser maior ou igual a interval_s")
+        return self
+
+
+class BranchConfig(_Strict):
+    """Ramos do `@branch` quando o passo devolve um booleano (DoR-4)."""
+
+    on_true: list[str] = Field(default_factory=list)
+    on_false: list[str] = Field(default_factory=list)
 
 
 class ModuleCode(_Strict):
@@ -66,9 +109,19 @@ class Task(_Strict):
     params: dict[str, Any] = Field(default_factory=dict)
     executor: ExecutorSpec = Field(default_factory=LocalExecutor)
     code: CodeRef | None = None
+    wait: WaitConfig | None = None
+    branch: BranchConfig | None = None
+
+    @property
+    def is_plugin_type(self) -> bool:
+        return "." in self.type
 
     @model_validator(mode="after")
     def _check_code(self) -> Task:
+        if self.wait is not None and self.type != "wait":
+            raise ValueError(f"tarefa '{self.id}': 'wait' só vale para o tipo wait")
+        if self.branch is not None and self.type != "branch":
+            raise ValueError(f"tarefa '{self.id}': 'branch' só vale para o tipo branch")
         if self.type == "container":
             if self.code is not None:
                 raise ValueError(f"tarefa '{self.id}': tipo 'container' não leva código Python")
@@ -123,6 +176,13 @@ class PipelineIR(_Strict):
                 if ref == t.id:
                     raise ValueError(f"tarefa '{t.id}' depende dela mesma")
             deps[t.id] = d
+        for t in self.tasks:
+            if t.branch is None:
+                continue
+            direct = {o.id for o in self.tasks if t.id in (set(o.inputs.values()) | set(o.after))}
+            for ref in t.branch.on_true + t.branch.on_false:
+                if ref not in direct:
+                    raise ValueError(f"o ramo '{ref}' não depende de '{t.id}'")
         # ciclos (Kahn)
         indeg = {i: len(deps[i]) for i in ids}
         ready = sorted(i for i, n in indeg.items() if n == 0)

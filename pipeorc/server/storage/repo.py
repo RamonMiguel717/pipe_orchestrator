@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from pipeorc.ir import PipelineIR, canonical_json, ir_hash
 from pipeorc.server.storage.models import (
+    AlertDelivery,
+    AlertRule,
     ApiToken,
     Attempt,
     Pipeline,
@@ -20,6 +24,7 @@ from pipeorc.server.storage.models import (
     Schedule,
     Secret,
     TaskRun,
+    Trigger,
     utcnow,
 )
 
@@ -242,6 +247,22 @@ def delete_pipeline(session: Session, pipeline: Pipeline) -> list[str]:
     """
     runs = session.scalars(select(Run).where(Run.pipeline_id == pipeline.id)).all()
     run_ids = [r.id for r in runs]
+    # Sprint 4: regras de alerta (e seus envios) e gatilhos, inclusive os que esperam por esta pipeline
+    rules = session.scalars(select(AlertRule).where(AlertRule.pipeline_id == pipeline.id)).all()
+    rule_ids = [r.id for r in rules]
+    if rule_ids or run_ids:
+        session.execute(
+            delete(AlertDelivery).where(
+                or_(AlertDelivery.rule_id.in_(rule_ids), AlertDelivery.run_id.in_(run_ids))
+            )
+        )
+    for rule in rules:
+        session.delete(rule)
+    session.execute(
+        delete(Trigger).where(
+            or_(Trigger.pipeline_id == pipeline.id, Trigger.upstream_pipeline_id == pipeline.id)
+        )
+    )
     for r in runs:
         session.delete(r)
     session.flush()
@@ -411,3 +432,65 @@ def delete_runs(session: Session, runs: list[Run]) -> None:
 
 def iso(dt: datetime | None) -> str | None:
     return None if dt is None else dt.isoformat(timespec="milliseconds") + "Z"
+
+
+# ---------------------------------------------------------------- métricas (S4-01, DoR-15)
+def percentile(values: list[float], q: float) -> float | None:
+    """Percentil pelo posto mais próximo: o menor valor com pelo menos q dos dados abaixo ou igual."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    rank = max(1, math.ceil(q * len(ordered)))
+    return ordered[rank - 1]
+
+
+def pipeline_metrics(session: Session, pipeline: Pipeline, last: int) -> dict[str, Any]:
+    finished = session.scalars(
+        select(Run)
+        .where(Run.pipeline_id == pipeline.id, Run.state.in_(TERMINAL_RUN_STATES))
+        .order_by(Run.created_at.desc())
+        .limit(last)
+    ).all()
+    counts = {st: sum(1 for r in finished if r.state == st) for st in TERMINAL_RUN_STATES}
+    decided = counts["SUCCESS"] + counts["FAILED"]
+    durations = [
+        (r.finished_at - r.started_at).total_seconds()
+        for r in finished
+        if r.state == "SUCCESS" and r.started_at is not None and r.finished_at is not None
+    ]
+    active = session.execute(
+        select(Run.state, func.count())
+        .where(Run.pipeline_id == pipeline.id, Run.state.in_(("PENDING", "RUNNING")))
+        .group_by(Run.state)
+    ).all()
+    by_state = {state: n for state, n in active}
+    latest = session.scalars(
+        select(Run).where(Run.pipeline_id == pipeline.id).order_by(Run.created_at.desc()).limit(1)
+    ).first()
+    return {
+        "pipeline": pipeline.name,
+        "pipeline_id": pipeline.id,
+        "last": len(finished),
+        "success": counts["SUCCESS"],
+        "failed": counts["FAILED"],
+        "cancelled": counts["CANCELLED"],
+        "success_rate": counts["SUCCESS"] / decided if decided else None,
+        "p50_s": percentile(durations, 0.5),
+        "p95_s": percentile(durations, 0.95),
+        "queued": by_state.get("PENDING", 0),
+        "running": by_state.get("RUNNING", 0),
+        "last_run_id": latest.id if latest else None,
+        "last_run_state": latest.state if latest else None,
+        "last_run_at": iso(latest.created_at) if latest else None,
+    }
+
+
+def recent_failures(session: Session, project_id: str, limit: int = 10) -> list[tuple[Run, str]]:
+    rows = session.execute(
+        select(Run, Pipeline.name)
+        .join(Pipeline, Pipeline.id == Run.pipeline_id)
+        .where(Pipeline.project_id == project_id, Run.state == "FAILED")
+        .order_by(Run.finished_at.desc(), Run.created_at.desc())
+        .limit(limit)
+    ).all()
+    return [(run, name) for run, name in rows]

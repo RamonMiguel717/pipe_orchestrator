@@ -113,9 +113,17 @@ function ScheduleItem({ schedule, pipeline, pipelineRef, now, editing, onEdit, o
             </div>
             <div>
               <dt>{t("schedule.lastFire")}</dt>
-              <dd>{schedule.last_fire_at ? <FireTime value={schedule.last_fire_at} now={now} /> : t("schedule.never")}</dd>
+              <dd>
+                {schedule.last_fire_at ? <FireTime value={schedule.last_fire_at} now={now} /> : t("schedule.never")}
+              </dd>
             </div>
-            <div title={schedule.last_skipped_at ? t("schedule.lastSkipped", { when: formatDateTime(schedule.last_skipped_at) }) : undefined}>
+            <div
+              title={
+                schedule.last_skipped_at
+                  ? t("schedule.lastSkipped", { when: formatDateTime(schedule.last_skipped_at) })
+                  : undefined
+              }
+            >
               <dt>{t("schedule.skipped")}</dt>
               <dd data-testid="schedule-skipped-count">{schedule.skipped_count}</dd>
             </div>
@@ -148,7 +156,12 @@ function ScheduleItem({ schedule, pipeline, pipelineRef, now, editing, onEdit, o
             >
               {t("schedule.edit")}
             </button>
-            <button type="button" className="btn btn-ghost btn-sm btn-danger-text" onClick={onDelete} data-testid="schedule-delete">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm btn-danger-text"
+              onClick={onDelete}
+              data-testid="schedule-delete"
+            >
               {t("schedule.delete")}
             </button>
           </div>
@@ -211,7 +224,11 @@ export function SchedulesCard({ pipeline, pipelineRef }: { pipeline: PipelineOut
         ) : schedules.isError ? (
           <ErrorBox error={schedules.error} onRetry={() => void schedules.refetch()} />
         ) : items.length === 0 ? (
-          !creating && <p className="muted" data-testid="schedules-empty">{t("schedule.empty")}</p>
+          !creating && (
+            <p className="muted" data-testid="schedules-empty">
+              {t("schedule.empty")}
+            </p>
+          )
         ) : (
           <ul className="schedule-list" data-testid="schedule-list">
             {items.map((schedule) => (

@@ -6,6 +6,7 @@ from sqlalchemy import inspect, text
 
 from pipeorc.server.storage import repo
 from pipeorc.server.storage.db import make_engine, make_session_factory, run_migrations
+from pipeorc.server.storage.models import Base
 from tests.helpers.builder import build_etl_vendas_by_blocks
 
 
@@ -24,10 +25,18 @@ def test_migrations_create_tables_and_wal(tmp_path):
         "attempts",
         "schedules",
         "secrets",
+        "alert_rules",
+        "alert_deliveries",
+        "triggers",
     } <= tables
+    # as migrações criam todas as colunas dos modelos (Sprint 4: migração 0003)
+    insp = inspect(engine)
+    for table in Base.metadata.sorted_tables:
+        cols = {c["name"] for c in insp.get_columns(table.name)}
+        assert {c.name for c in table.columns} <= cols, table.name
     with engine.connect() as conn:
         assert conn.execute(text("PRAGMA journal_mode")).scalar() == "wal"
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003"
     run_migrations(engine)  # idempotente
     engine.dispose()
 
@@ -78,5 +87,5 @@ def test_upgrade_from_0001_keeps_data(tmp_path):
     with engine.connect() as conn:
         row = conn.execute(text("SELECT name, max_parallel_runs FROM pipelines")).one()
         assert tuple(row) == ("antiga", 1)
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003"
     engine.dispose()

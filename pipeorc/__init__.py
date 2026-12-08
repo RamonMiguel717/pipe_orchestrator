@@ -5,6 +5,7 @@ importável dentro de qualquer imagem Python, sem instalar nada, para o runner e
 do usuário que faz `from pipeorc import step`.
 """
 
+from pipeorc.sdk.connect import connect
 from pipeorc.sdk.errors import TagError
 from pipeorc.sdk.secrets import secret
 from pipeorc.sdk.tags import (
@@ -20,12 +21,13 @@ from pipeorc.sdk.tags import (
     wait,
 )
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "TagError",
     "__version__",
     "branch",
+    "connect",
     "container",
     "extract",
     "load",

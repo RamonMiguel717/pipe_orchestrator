@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pipeorc-plugin-exemplo"
+version = "0.1.0"
+description = "Plugin de exemplo do pipeorc: o tipo de ação exemplo.sql"
+requires-python = ">=3.12"
+dependencies = []  # o pipeorc já está no ambiente em que o plugin é instalado (pipx inject)
+
+# Cada grupo de entry points é um contrato: pipeorc.action_types, pipeorc.executors,
+# pipeorc.connectors, pipeorc.alerts. O nome do entry point é o nome do tipo, com prefixo.
+[project.entry-points."pipeorc.action_types"]
+"exemplo.sql" = "pipeorc_exemplo:sql"
+
+[tool.setuptools.packages.find]
+where = ["src"]

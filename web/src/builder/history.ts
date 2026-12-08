@@ -30,7 +30,11 @@ export type BuilderAction =
   | { type: "disconnect"; target: string; param: string }
   | { type: "addAfter"; target: string; source: string }
   | { type: "removeAfter"; target: string; source: string }
-  | { type: "props"; id: string; patch: Partial<Pick<Block, "retries" | "timeoutS">> & { executor?: ExecutorSpec } }
+  | {
+      type: "props";
+      id: string;
+      patch: Partial<Pick<Block, "retries" | "timeoutS" | "wait" | "branch">> & { executor?: ExecutorSpec };
+    }
   | { type: "param"; id: string; name: string; value: unknown; at?: number }
   | { type: "unparam"; id: string; name: string }
   | { type: "undo" }

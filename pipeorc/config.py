@@ -50,6 +50,15 @@ class Settings:
     docker_memory: str = "1g"
     docker_cpus: float = 1.0
     docker_keep_failed_containers: bool = False
+    # Sprint 4 — alertas (DoR-11, DoR-12)
+    public_url: str = ""  # endereço que quem recebe o alerta abre; vazio = http://host:porta
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""  # use ${secret:nome}: a senha fica no cofre
+    smtp_sender: str = ""
+    smtp_tls: str = "starttls"  # starttls | ssl | none
+    smtp_timeout_s: float = 15.0
 
     @property
     def config_path(self) -> Path:
@@ -83,9 +92,19 @@ class Settings:
     def base_url(self) -> str:
         return f"http://{self.host}:{self.port}"
 
+    @property
+    def link_base_url(self) -> str:
+        """Base dos links nos alertas (DoR-12)."""
+        return (self.public_url or self.base_url).rstrip("/")
+
     def to_toml_dict(self) -> dict[str, Any]:
         return {
-            "server": {"host": self.host, "port": self.port, "log_level": self.log_level},
+            "server": {
+                "host": self.host,
+                "port": self.port,
+                "log_level": self.log_level,
+                "public_url": self.public_url,
+            },
             "auth": {"token": self.token or ""},
             "executor": {
                 "local": {"python": self.local_python},
@@ -108,6 +127,17 @@ class Settings:
                 "days": self.retention_days or 0,
                 "max_runs_per_pipeline": self.retention_max_runs or 0,
             },
+            "alerts": {
+                "smtp": {
+                    "host": self.smtp_host,
+                    "port": self.smtp_port,
+                    "user": self.smtp_user,
+                    "password": self.smtp_password,
+                    "sender": self.smtp_sender,
+                    "tls": self.smtp_tls,
+                    "timeout_s": self.smtp_timeout_s,
+                }
+            },
         }
 
 
@@ -121,6 +151,7 @@ def load_settings(home: Path | None = None, **overrides: Any) -> Settings:
         s.host = str(server.get("host", s.host))
         s.port = int(server.get("port", s.port))
         s.log_level = str(server.get("log_level", s.log_level))
+        s.public_url = str(server.get("public_url", s.public_url))
         s.token = data.get("auth", {}).get("token") or None
         s.local_python = str(data.get("executor", {}).get("local", {}).get("python", s.local_python))
         docker_cfg = data.get("executor", {}).get("docker", {})
@@ -140,6 +171,14 @@ def load_settings(home: Path | None = None, **overrides: Any) -> Settings:
         retention = data.get("retention", {})
         s.retention_days = int(retention.get("days", 0)) or None
         s.retention_max_runs = int(retention.get("max_runs_per_pipeline", 0)) or None
+        smtp = data.get("alerts", {}).get("smtp", {})
+        s.smtp_host = str(smtp.get("host", s.smtp_host))
+        s.smtp_port = int(smtp.get("port", s.smtp_port))
+        s.smtp_user = str(smtp.get("user", s.smtp_user))
+        s.smtp_password = str(smtp.get("password", s.smtp_password))
+        s.smtp_sender = str(smtp.get("sender", s.smtp_sender))
+        s.smtp_tls = str(smtp.get("tls", s.smtp_tls))
+        s.smtp_timeout_s = float(smtp.get("timeout_s", s.smtp_timeout_s))
     if os.environ.get("PIPEORC_HOST"):
         s.host = os.environ["PIPEORC_HOST"]
     if os.environ.get("PIPEORC_PORT"):

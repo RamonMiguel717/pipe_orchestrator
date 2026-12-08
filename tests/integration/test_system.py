@@ -74,6 +74,10 @@ def test_doctor_has_the_rows_of_the_cli_without_the_cli_hint(client, monkeypatch
     rows = {row["name"]: row for row in body["rows"]}
     # docker_sharing só aparece com Docker Desktop sem WSL2 (D-22): depende da máquina
     names = [name for name in rows if name != "docker_sharing"]
+    # plugins (S4-04): uma linha "plugins" sem nenhum, ou uma "plugin:<nome>" por plugin instalado
+    plugin_rows = [n for n in names if n == "plugins" or n.startswith("plugin:")]
+    assert plugin_rows and names.index(plugin_rows[0]) == 4
+    names = [n for n in names if n not in plugin_rows]
     assert names == ["python", "data_dir", "port", "docker", "server", "token", "containers"]
     assert rows["server"]["status"] == "ok" and pipeorc.__version__ in rows["server"]["message"]
     assert rows["token"]["status"] == "ok"

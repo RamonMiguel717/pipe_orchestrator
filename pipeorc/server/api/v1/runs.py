@@ -3,12 +3,14 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Depends, Header, Query
 from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session
 
 from pipeorc.i18n import t
+from pipeorc.ir import PipelineIR
 from pipeorc.server.api.errors import ApiError
 from pipeorc.server.api.schemas import (
     CancelOut,
@@ -24,10 +26,26 @@ from pipeorc.server.events.bus import Event
 from pipeorc.server.events.sse import sse_message, sse_response
 from pipeorc.server.services import retention
 from pipeorc.server.storage import repo
-from pipeorc.server.storage.models import PipelineVersion, Run
+from pipeorc.server.storage.models import Pipeline, PipelineVersion, Run
 
 router = APIRouter(tags=["runs"])
 TERMINAL = {"SUCCESS", "FAILED", "SKIPPED", "CANCELLED"}
+
+
+def check_params(pipe: Pipeline, ir: PipelineIR, params: dict[str, Any]) -> None:
+    """Parâmetros que a pipeline não declara são recusados (422, com a lista dos aceitos)."""
+    unknown = sorted(set(params) - set(ir.pipeline.params))
+    if unknown:
+        raise ApiError(
+            422,
+            "validation_error",
+            t(
+                "api.run.unknown_params",
+                pipeline=pipe.name,
+                params=unknown,
+                accepted=sorted(ir.pipeline.params) or "nenhum",
+            ),
+        )
 
 
 def _run_out(session: Session, run: Run, with_tasks: bool) -> RunOut:
@@ -60,18 +78,7 @@ def create_run(
     if version is None:
         raise ApiError(404, "not_found", t("api.not_found.version", ref=body.pipeline, number=body.version))
     ir = repo.load_ir(version)
-    unknown = sorted(set(body.params) - set(ir.pipeline.params))
-    if unknown:
-        raise ApiError(
-            422,
-            "validation_error",
-            t(
-                "api.run.unknown_params",
-                pipeline=pipe.name,
-                params=unknown,
-                accepted=sorted(ir.pipeline.params) or "nenhum",
-            ),
-        )
+    check_params(pipe, ir, body.params)
     for task in ir.tasks:
         if task.executor.kind not in state.run_manager.executors:
             raise ApiError(

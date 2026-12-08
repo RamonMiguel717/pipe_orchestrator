@@ -114,7 +114,7 @@ def project_dirs(session: Session) -> list[Path]:
 @router.get("/system/doctor", response_model=DoctorOut)
 def doctor(state: AppState = Depends(get_state), session: Session = Depends(get_session)) -> DoctorOut:
     s = state.settings
-    checks = run_checks(s.home, s.host, s.port, project_dirs(session))
+    checks = run_checks(s.home, s.host, s.port, project_dirs(session), plugins=state.plugins)
     orphans = None
     if docker_ready(checks):
         try:

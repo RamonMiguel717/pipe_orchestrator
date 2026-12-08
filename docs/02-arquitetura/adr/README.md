@@ -7,8 +7,8 @@ Cada decisão relevante fica em um arquivo curto: contexto, opções, decisão, 
 | [0001](ADR-0001-linguagem-e-framework.md) | Linguagem e framework do servidor | `Aceito` | Python 3.12+ com FastAPI; Java avaliado e descartado para este time/escopo |
 | [0002](ADR-0002-topologia.md) | Topologia e fronteira da API | `Aceito` | Um processo servidor local no MVP; app e CLI só pela API HTTP; remoto = trocar endereço |
 | [0003](ADR-0003-tags-decorators.md) | Forma das tags e descoberta | **`Aceito`** v1.0 | Tags nuas em inglês (`@pipeline`, `@step`, `@test`, …), kwargs para opções; **só dados ordenam**, `@test` como portão e `wait_for=` para ordem sem dados (T1–T4 e C1–C2 decididos pelo PO); descoberta em subprocesso |
-| [0004](ADR-0004-taxonomia-tipos-de-acao.md) | Taxonomia única de tipos de ação | `Aceito` v1.0 | 9 tipos = nomes das tags (`step`, `test`, `extract`, …), iguais para tags e blocos, extensíveis por plugin |
-| [0005](ADR-0005-formato-da-ir.md) | Formato e versionamento da IR | `Aceito` | JSON canônico com `ir_version`; modelos Pydantic geram o schema; YAML para import/export; versões imutáveis por hash |
+| [0004](ADR-0004-taxonomia-tipos-de-acao.md) | Taxonomia única de tipos de ação | `Aceito` v1.0 (Emenda 1 aceita em 2026-12-08) | 9 tipos = nomes das tags (`step`, `test`, `extract`, …), iguais para tags e blocos, extensíveis por plugin |
+| [0005](ADR-0005-formato-da-ir.md) | Formato e versionamento da IR | `Aceito` (Emendas 1 e 2 aceitas; a 2 em 2026-12-08) | JSON canônico com `ir_version`; modelos Pydantic geram o schema; YAML para import/export; versões imutáveis por hash |
 | [0006](ADR-0006-persistencia.md) | Persistência | `Aceito` | SQLite (WAL) + SQLAlchemy 2 + Alembic; logs e artefatos em arquivos; Postgres na Fase 2 |
 | [0007](ADR-0007-interface-web.md) | Interface web | `Aceito` | React + TypeScript + Vite, React Flow para grafo/blocos, Monaco para código; servida pelo servidor |
 | [0008](ADR-0008-protocolo-da-api.md) | Protocolo da API | `Aceito` | REST JSON `/api/v1` + OpenAPI; eventos e logs por SSE; token Bearer |

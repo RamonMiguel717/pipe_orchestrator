@@ -42,8 +42,11 @@ export function LogViewer({ runId, task, attempt, onSelectAttempt, live = false 
     } else if (event.event === "log") {
       let line = event.data;
       try {
-        const payload = JSON.parse(event.data) as { line?: unknown };
-        if (typeof payload.line === "string") line = payload.line;
+        const payload = JSON.parse(event.data) as { line?: unknown; ts?: unknown };
+        if (typeof payload.line === "string") {
+          // mesma forma do log.txt (e do snapshot): hora no começo de cada linha
+          line = typeof payload.ts === "string" ? `${payload.ts} ${payload.line}` : payload.line;
+        }
       } catch {
         // linha crua
       }
@@ -69,7 +72,8 @@ export function LogViewer({ runId, task, attempt, onSelectAttempt, live = false 
   }
 
   const attemptInfo = task.attempts.find((a) => a.number === attempt) ?? null;
-  const finished = endState != null || sse.status === "closed" || (attemptInfo != null && isTerminal(attemptInfo.state));
+  const finished =
+    endState != null || sse.status === "closed" || (attemptInfo != null && isTerminal(attemptInfo.state));
   const finalState = endState && endState !== "end" ? endState : (attemptInfo?.state ?? task.state);
 
   return (
@@ -78,7 +82,12 @@ export function LogViewer({ runId, task, attempt, onSelectAttempt, live = false 
         <div className="log-title">
           <strong>{t("logs.title", { task: task.task_id })}</strong>
           {task.attempts.length > 1 && onSelectAttempt ? (
-            <div className="attempt-chips" role="group" aria-label={t("logs.attemptSelect")} data-testid="attempt-chips">
+            <div
+              className="attempt-chips"
+              role="group"
+              aria-label={t("logs.attemptSelect")}
+              data-testid="attempt-chips"
+            >
               {task.attempts.map((a) => {
                 const selected = a.number === attempt;
                 return (

@@ -104,7 +104,12 @@ describe("pickDefaultTask", () => {
         { task_id: "b", state: "RUNNING" },
       ]),
     ).toBe("b");
-    expect(pickDefaultTask([{ task_id: "a", state: "SUCCESS" }, { task_id: "b", state: "FAILED" }])).toBe("b");
+    expect(
+      pickDefaultTask([
+        { task_id: "a", state: "SUCCESS" },
+        { task_id: "b", state: "FAILED" },
+      ]),
+    ).toBe("b");
     expect(pickDefaultTask([{ task_id: "a", state: "SUCCESS" }])).toBe("a");
     expect(pickDefaultTask([])).toBeNull();
   });

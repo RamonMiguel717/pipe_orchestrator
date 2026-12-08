@@ -36,10 +36,10 @@ def test_ui_is_served_at_root_with_spa_fallback(live_server):
 
 
 def test_token_in_hash_is_stored_and_removed(live_server, page: Page):
-    open_ui(page, live_server)
+    open_ui(page, live_server, "/")  # como `pipeorc ui`: a raiz leva à Visão geral (S4-01)
     assert page.evaluate("localStorage.getItem('pipeorc.token')") == live_server.token
     assert "token=" not in page.url
-    expect(page).to_have_url(re.compile(r"/pipelines$"))
+    expect(page).to_have_url(re.compile(r"/overview$"))
 
 
 def test_ptbr_texts_and_layout(ui: Page):

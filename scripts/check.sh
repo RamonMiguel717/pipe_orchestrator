@@ -17,6 +17,7 @@ if [ "${1:-}" != "--skip-web" ]; then
   if [ -f web/package.json ]; then
     pushd web >/dev/null
     [ -d node_modules ] || { step "npm ci"; npm ci --no-audit --no-fund; }
+    step "prettier (formatação da interface, D-26)"; npm run --silent format:check
     step "tsc (tipos da interface)"; npm run --silent typecheck
     step "vitest (testes da interface)"; npm run --silent test
     step "build da interface"; npm run --silent build

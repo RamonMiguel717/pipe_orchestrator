@@ -1,5 +1,5 @@
 import { Link, NavLink, Outlet } from "react-router-dom";
-import { useInfo } from "../api/queries";
+import { useActionTypes, useInfo } from "../api/queries";
 import { clearToken } from "../auth/token";
 import { executorStatusLabel, t } from "../i18n";
 
@@ -31,7 +31,12 @@ function ExecutorIndicator() {
     <ul className="executors" aria-label="executores" data-testid="executors">
       {info.data.executors.map((ex) =>
         ex.status === "ready" ? (
-          <li key={ex.kind} className={`executor executor-${ex.status}`} title={ex.message} data-testid={`executor-${ex.kind}`}>
+          <li
+            key={ex.kind}
+            className={`executor executor-${ex.status}`}
+            title={ex.message}
+            data-testid={`executor-${ex.kind}`}
+          >
             <span className="dot" aria-hidden="true" />
             <span className="executor-kind">{executorName(ex.kind)}</span>
             <span className="executor-status">{executorStatusLabel(ex.status)}</span>
@@ -40,7 +45,12 @@ function ExecutorIndicator() {
           // indisponível: o motivo (mensagem do doctor) abre com um clique, sem depender de passar o mouse
           <li key={ex.kind} className={`executor executor-${ex.status}`} data-testid={`executor-${ex.kind}`}>
             <details className="executor-details">
-              <summary title={t("executor.reasonTitle", { name: executorName(ex.kind), status: executorStatusLabel(ex.status) })}>
+              <summary
+                title={t("executor.reasonTitle", {
+                  name: executorName(ex.kind),
+                  status: executorStatusLabel(ex.status),
+                })}
+              >
                 <span className="dot" aria-hidden="true" />
                 <span className="executor-kind">{executorName(ex.kind)}</span>
                 <span className="executor-status">{executorStatusLabel(ex.status)}</span>
@@ -79,28 +89,45 @@ function Footer() {
 }
 
 export function Layout() {
+  useActionTypes(); // rótulos, cores e ícones dos tipos de plugin em toda a interface
   return (
     <div className="app">
       <header className="app-header" data-testid="app-header">
         <div className="container header-inner">
-          <Link to="/pipelines" className="brand">
+          <Link to="/overview" className="brand">
             <Logo />
             <span className="brand-name">{t("app.name")}</span>
           </Link>
           <nav className="nav" aria-label="principal">
+            <NavLink
+              to="/overview"
+              className={({ isActive }) => (isActive ? "active" : undefined)}
+              data-testid="nav-overview"
+            >
+              {t("nav.overview")}
+            </NavLink>
             <NavLink to="/pipelines" className={({ isActive }) => (isActive ? "active" : undefined)}>
               {t("nav.pipelines")}
             </NavLink>
             <NavLink to="/runs" className={({ isActive }) => (isActive ? "active" : undefined)}>
               {t("nav.runs")}
             </NavLink>
-            <NavLink to="/system" className={({ isActive }) => (isActive ? "active" : undefined)} data-testid="nav-system">
+            <NavLink
+              to="/system"
+              className={({ isActive }) => (isActive ? "active" : undefined)}
+              data-testid="nav-system"
+            >
               {t("nav.system")}
             </NavLink>
           </nav>
           <div className="header-right">
             <ExecutorIndicator />
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => clearToken()} title={t("connect.disconnect")}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => clearToken()}
+              title={t("connect.disconnect")}
+            >
               {t("connect.disconnect")}
             </button>
           </div>

@@ -36,6 +36,16 @@ STEP_NAME_INVALID = "passo '{step}': name= inválido (use letras, números e '_'
 RETRIES_INVALID = "passo '{step}': retries= deve ser um inteiro >= 0"
 TIMEOUT_INVALID = "passo '{step}': timeout= deve ser um inteiro de segundos >= 1"
 PARAMS_INVALID = "passo '{step}': params= deve ser um dicionário com valores serializáveis"
+WAIT_OPTION_INVALID = "passo '{step}': {option}= deve ser um inteiro de segundos >= 1"
+WAIT_MAX_LT_INTERVAL = "passo '{step}': max_wait= precisa ser maior ou igual a interval="
+BRANCH_OPTION_INVALID = (
+    "passo '{step}': {option}= espera o nome de um passo ou uma lista de nomes (ex.: on_true='carregar')"
+)
+PLUGIN_PREFIX_MISSING = (
+    "nenhum tipo de ação instalado com o prefixo '{prefix}'. Instale o plugin "
+    "(ex.: pipx inject pipeorc <pacote>) no mesmo Python que registra a pipeline."
+)
+PLUGIN_TYPE_MISSING = "o plugin '{prefix}' não tem o tipo '{name}'. Tipos instalados: {available}"
 
 WARN_UNTAGGED_CALL = (
     "pipeline '{pipeline}': a chamada a '{name}' (linha {line}) é a uma função sem tag; "

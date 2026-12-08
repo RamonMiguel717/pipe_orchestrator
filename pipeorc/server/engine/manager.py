@@ -12,17 +12,19 @@ Código do usuário só roda pelos executores, nunca aqui.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from pipeorc.i18n import t
-from pipeorc.ir import PipelineIR, Task
+from pipeorc.ir import PipelineIR, Task, WaitConfig
 from pipeorc.server.config import Settings
 from pipeorc.server.engine.params import ParamError, mask, resolve, secret_refs
 from pipeorc.server.engine.states import RunState, TaskState
@@ -37,6 +39,19 @@ log = logging.getLogger("pipeorc.engine")
 STOP_CANCEL = "cancel"
 STOP_RUN_TIMEOUT = "run_timeout"
 STOP_SHUTDOWN = "shutdown"
+ERROR_MAX_CHARS = 500  # erro do passo (error.txt): uma linha curta; o detalhe fica no log
+
+RunEndHook = Callable[[str], Awaitable[None]]
+
+
+def fmt_duration(seconds: float) -> str:
+    """60 → '1 min'; 3600 → '1 h'; 90 → '90 s' (mensagens do wait)."""
+    sec = int(seconds)
+    if sec >= 3600 and sec % 3600 == 0:
+        return f"{sec // 3600} h"
+    if sec >= 60 and sec % 60 == 0:
+        return f"{sec // 60} min"
+    return f"{sec} s"
 
 
 @dataclass
@@ -47,6 +62,10 @@ class ActiveRun:
     stop_reason: str | None = None
     stop_event: asyncio.Event = field(default_factory=asyncio.Event)
     attempts: dict[str, tuple[Executor, str]] = field(default_factory=dict)
+    branch_choice: dict[str, set[str]] = field(default_factory=dict)  # branch -> dependentes escolhidos
+    final_failures: set[str] = field(default_factory=set)  # falha sem nova tentativa (max_wait do wait)
+    wait_started: dict[str, float] = field(default_factory=dict)
+    wait_checks: dict[str, int] = field(default_factory=dict)
 
 
 class RunManager:
@@ -57,8 +76,12 @@ class RunManager:
         bus: EventBus,
         executors: dict[str, Executor],
         vault: Vault | None = None,
+        action_types: dict[str, Any] | None = None,
     ):
         self.settings = settings
+        self.action_types = action_types or {}  # tipos de plugin carregados (DoR-8)
+        self.run_end_hooks: list[RunEndHook] = []  # alertas e gatilhos (DoR-12, DoR-13)
+        self._hook_tasks: set[asyncio.Task[None]] = set()
         self.session_factory = session_factory
         self.bus = bus
         self.executors = executors
@@ -92,6 +115,36 @@ class RunManager:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if self._hook_tasks:  # alertas e gatilhos em andamento têm alguns segundos para terminar
+            await asyncio.wait(set(self._hook_tasks), timeout=5)
+
+    # ------------------------------------------------------------------ fim de run (alertas, gatilhos)
+    def _notify_run_end(self, run_id: str) -> None:
+        """Chama os ganchos de fim de run fora do caminho do run: uma falha neles não muda o run."""
+        if not self.run_end_hooks or self._loop is None:
+            return
+
+        def schedule() -> None:
+            for hook in list(self.run_end_hooks):
+                task = asyncio.ensure_future(self._run_hook(hook, run_id))
+                self._hook_tasks.add(task)
+                task.add_done_callback(self._hook_tasks.discard)
+
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is self._loop:
+            schedule()
+        else:
+            self._loop.call_soon_threadsafe(schedule)
+
+    @staticmethod
+    async def _run_hook(hook: RunEndHook, run_id: str) -> None:
+        try:
+            await hook(run_id)
+        except Exception:  # noqa: BLE001 - gancho nunca derruba o engine
+            log.exception("falha no gancho de fim de run %s", run_id)
 
     @property
     def active_run_ids(self) -> list[str]:
@@ -168,6 +221,7 @@ class RunManager:
                     repo.set_run_state(s, run, RunState.FAILED, error=t("engine.internal_error"))
                     s.commit()
                     self._publish_run(run)
+                    self._notify_run_end(active.run_id)
         finally:
             self._active.pop(active.run_id, None)
             if self._wake is not None:
@@ -207,6 +261,7 @@ class RunManager:
             for tr in run.task_runs:
                 self._publish_task(run, tr)
             self._publish_run(run)
+        self._notify_run_end(run_id)
 
     async def _stop(self, active: ActiveRun, reason: str) -> None:
         if active.stop_reason is None:
@@ -267,6 +322,12 @@ class RunManager:
             values[name] = self.vault.decrypt(secret.ciphertext)
         return values, missing
 
+    def _types_error(self, ir: PipelineIR) -> str | None:
+        for tk in ir.tasks:
+            if tk.is_plugin_type and tk.type not in self.action_types:
+                return t("engine.type_missing", type=tk.type)
+        return None
+
     async def _executors_error(self, ir: PipelineIR) -> str | None:
         for kind in sorted({tk.executor.kind for tk in ir.tasks}):
             executor = self.executors.get(kind)
@@ -318,7 +379,7 @@ class RunManager:
             for tk in ir.tasks:
                 needed |= secret_refs(tk)
             # executores: um passo Docker com o Docker parado falha o run antes de começar (S1-11)
-            start_error = self._code_error(ir) or await self._executors_error(ir)
+            start_error = self._code_error(ir) or self._types_error(ir) or await self._executors_error(ir)
             secrets: dict[str, str] = {}
             if start_error is None:
                 try:
@@ -337,6 +398,7 @@ class RunManager:
                 for tr in run.task_runs:
                     self._publish_task(run, tr)
                 self._publish_run(run)
+                self._notify_run_end(run_id)
                 return
             repo.set_run_state(s, run, RunState.RUNNING)
             s.commit()
@@ -349,13 +411,18 @@ class RunManager:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self.settings.run_timeout_s if self.settings.run_timeout_s else None
 
-        def set_task_terminal(tid: str, state: TaskState, error: str) -> None:
+        branch_skipped: set[str] = set()  # pulados por ramo não escolhido (DoR-5)
+        skip_origin: dict[str, str] = {}
+
+        def set_task_terminal(tid: str, state: TaskState, error: str, branch: bool = False) -> None:
             states[tid] = state
             with self._session() as s2:
                 tr = repo.get_task_run(s2, run_id, tid)
                 assert tr is not None
                 tr.state = state
                 tr.error = error
+                tr.branch_skipped = branch
+                tr.next_at = None
                 s2.commit()
                 run2 = repo.get_run(s2, run_id)
                 assert run2 is not None
@@ -368,33 +435,69 @@ class RunManager:
                     if states[tid] == TaskState.PENDING:
                         set_task_terminal(tid, stopped_state, reason)
             else:
-                # propaga pulos até o ponto fixo: dependência terminal não-SUCCESS pula o dependente
+
+                def edge(tid: str, d: str) -> str:
+                    """ok | skip (ramo não escolhido) | fail | pending, do ponto de vista de `tid`."""
+                    st = states[d]
+                    if st == TaskState.SUCCESS:
+                        choice = active.branch_choice.get(d)
+                        return "skip" if choice is not None and tid not in choice else "ok"
+                    if st == TaskState.SKIPPED and d in branch_skipped:
+                        return "skip"
+                    if st in (TaskState.FAILED, TaskState.SKIPPED, TaskState.CANCELLED):
+                        return "fail"
+                    return "pending"
+
+                # propaga pulos até o ponto fixo: falha a montante pula o dependente (como antes);
+                # um passo só com dependências de ramo não escolhido é pulado por ramo (DoR-5)
                 changed = True
                 while changed:
                     changed = False
                     for tid in tasks:
                         if states[tid] != TaskState.PENDING:
                             continue
-                        for d in ir.dependencies(tid):
-                            if states[d] in (TaskState.FAILED, TaskState.SKIPPED, TaskState.CANCELLED):
-                                set_task_terminal(
-                                    tid,
-                                    TaskState.SKIPPED,
-                                    t("engine.skipped_dependency", dep=d, state=states[d]),
-                                )
-                                changed = True
-                                break
-                ready = [
-                    tid
-                    for tid in tasks
-                    if states[tid] == TaskState.PENDING
-                    and all(states[d] == TaskState.SUCCESS for d in ir.dependencies(tid))
-                ]
-                for tid in ready:
+                        deps = sorted(ir.dependencies(tid))
+                        edges = {d: edge(tid, d) for d in deps}
+                        failed_dep = next((d for d in deps if edges[d] == "fail"), None)
+                        # dependente direto que o branch não escolheu: pulado mesmo com outras entradas
+                        # (a junção vale para quem recebe de um ramo já pulado, não para o próprio ramo)
+                        not_chosen = next(
+                            (d for d in deps if edges[d] == "skip" and states[d] == TaskState.SUCCESS), None
+                        )
+                        if failed_dep is not None:
+                            set_task_terminal(
+                                tid,
+                                TaskState.SKIPPED,
+                                t("engine.skipped_dependency", dep=failed_dep, state=states[failed_dep]),
+                            )
+                            changed = True
+                        elif not_chosen is not None or (deps and all(e == "skip" for e in edges.values())):
+                            first = not_chosen or deps[0]
+                            origin = first if states[first] == TaskState.SUCCESS else skip_origin[first]
+                            skip_origin[tid] = origin
+                            branch_skipped.add(tid)
+                            set_task_terminal(
+                                tid, TaskState.SKIPPED, t("engine.skipped_branch", branch=origin), branch=True
+                            )
+                            changed = True
+                for tid in tasks:
+                    if states[tid] != TaskState.PENDING:
+                        continue
+                    edges = {d: edge(tid, d) for d in ir.dependencies(tid)}
+                    if edges and ("pending" in edges.values() or "ok" not in edges.values()):
+                        continue
+                    skipped_inputs = frozenset(d for d, e in edges.items() if e == "skip")
                     states[tid] = TaskState.QUEUED
                     running[tid] = asyncio.create_task(
                         self._execute_task(
-                            active, ir, tasks[tid], run_params, run_dir, task_runs[tid].max_attempts, secrets
+                            active,
+                            ir,
+                            tasks[tid],
+                            run_params,
+                            run_dir,
+                            task_runs[tid].max_attempts,
+                            secrets,
+                            skipped_inputs,
                         )
                     )
             if not running:
@@ -430,7 +533,10 @@ class RunManager:
             elif active.stop_reason == STOP_SHUTDOWN:
                 final = RunState.FAILED
                 run_error = t("engine.shutdown")
-            elif all(st == TaskState.SUCCESS for st in states.values()):
+            elif all(
+                st == TaskState.SUCCESS or (st == TaskState.SKIPPED and tid in branch_skipped)
+                for tid, st in states.items()
+            ):
                 final = RunState.SUCCESS
             else:
                 final = RunState.FAILED
@@ -441,6 +547,7 @@ class RunManager:
             repo.set_run_state(s, run, final, error=run_error)
             s.commit()
             self._publish_run(run)
+        self._notify_run_end(run_id)
 
     # ------------------------------------------------------------------ uma tarefa (com tentativas)
     async def _execute_task(
@@ -452,43 +559,76 @@ class RunManager:
         run_dir: Path,
         max_attempts: int,
         secrets: dict[str, str],
+        skipped_inputs: frozenset[str] = frozenset(),
     ) -> tuple[str, TaskState, str | None]:
+        if task.type == "wait":  # a vaga é pega a cada verificação, não na espera (DoR-3)
+            return await self._execute_task_attempts(
+                active, ir, task, run_params, run_dir, max_attempts, secrets, skipped_inputs
+            )
         async with self._task_sem:
+            return await self._execute_task_attempts(
+                active, ir, task, run_params, run_dir, max_attempts, secrets, skipped_inputs
+            )
+
+    async def _execute_task_attempts(
+        self,
+        active: ActiveRun,
+        ir: PipelineIR,
+        task: Task,
+        run_params: dict[str, Any],
+        run_dir: Path,
+        max_attempts: int,
+        secrets: dict[str, str],
+        skipped_inputs: frozenset[str],
+    ) -> tuple[str, TaskState, str | None]:
+        if active.stop_event.is_set():
+            state, reason = self._stopped_task_state(active)
+            self._set_task_state(active.run_id, task.id, state, 0, reason)
+            return task.id, state, reason
+        last_error: str | None = None
+        attempts_done = 0
+        for number in range(1, max_attempts + 1):
+            attempts_done = number
+            state, last_error = await self._execute_attempt(
+                active, ir, task, run_params, run_dir, number, secrets, skipped_inputs
+            )
+            if state in (TaskState.SUCCESS, TaskState.CANCELLED):
+                return task.id, state, last_error
+            if active.stop_event.is_set() or number == max_attempts or task.id in active.final_failures:
+                break
+            backoff = min(
+                self.settings.retry_backoff_base_s * 2 ** (number - 1), self.settings.retry_backoff_max_s
+            )
+            self._set_task_state(
+                active.run_id,
+                task.id,
+                TaskState.RETRY_WAIT,
+                number,
+                last_error,
+                next_at=utcnow() + timedelta(seconds=backoff),
+            )
+            try:
+                await asyncio.wait_for(active.stop_event.wait(), timeout=backoff)
+            except TimeoutError:
+                pass
             if active.stop_event.is_set():
                 state, reason = self._stopped_task_state(active)
-                self._set_task_state(active.run_id, task.id, state, 0, reason)
-                return task.id, state, reason
-            last_error: str | None = None
-            attempts_done = 0
-            for number in range(1, max_attempts + 1):
-                attempts_done = number
-                state, last_error = await self._execute_attempt(
-                    active, ir, task, run_params, run_dir, number, secrets
-                )
-                if state in (TaskState.SUCCESS, TaskState.CANCELLED):
-                    return task.id, state, last_error
-                if active.stop_event.is_set() or number == max_attempts:
-                    break
-                self._set_task_state(active.run_id, task.id, TaskState.RETRY_WAIT, number, last_error)
-                backoff = min(
-                    self.settings.retry_backoff_base_s * 2 ** (number - 1), self.settings.retry_backoff_max_s
-                )
-                try:
-                    await asyncio.wait_for(active.stop_event.wait(), timeout=backoff)
-                except TimeoutError:
-                    pass
-                if active.stop_event.is_set():
-                    state, reason = self._stopped_task_state(active)
-                    if state == TaskState.CANCELLED:
-                        self._set_task_state(active.run_id, task.id, state, number, reason)
-                        return task.id, state, reason
-                    last_error = reason
-                    break
-            self._set_task_state(active.run_id, task.id, TaskState.FAILED, attempts_done, last_error)
-            return task.id, TaskState.FAILED, last_error
+                if state == TaskState.CANCELLED:
+                    self._set_task_state(active.run_id, task.id, state, number, reason)
+                    return task.id, state, reason
+                last_error = reason
+                break
+        self._set_task_state(active.run_id, task.id, TaskState.FAILED, attempts_done, last_error)
+        return task.id, TaskState.FAILED, last_error
 
     def _set_task_state(
-        self, run_id: str, task_id: str, state: TaskState, attempt: int, error: str | None
+        self,
+        run_id: str,
+        task_id: str,
+        state: TaskState,
+        attempt: int,
+        error: str | None,
+        next_at: datetime | None = None,
     ) -> None:
         with self._session() as s:
             tr = repo.get_task_run(s, run_id, task_id)
@@ -497,6 +637,7 @@ class RunManager:
             if attempt:
                 tr.current_attempt = attempt
             tr.error = error
+            tr.next_at = next_at
             s.commit()
             run = repo.get_run(s, run_id)
             assert run is not None
@@ -511,6 +652,7 @@ class RunManager:
         run_dir: Path,
         number: int,
         secrets: dict[str, str],
+        skipped_inputs: frozenset[str] = frozenset(),
     ) -> tuple[TaskState, str | None]:
         run_id = active.run_id
         workdir = run_dir / task.id / f"attempt-{number}"
@@ -533,6 +675,7 @@ class RunManager:
             s.add(att)
             tr.state = TaskState.QUEUED
             tr.current_attempt = number
+            tr.next_at = None
             tr.error = None  # o erro da tentativa anterior fica na própria tentativa
             s.commit()
             run = repo.get_run(s, run_id)
@@ -556,9 +699,10 @@ class RunManager:
                 # o arquivo sumiu depois de o run começar (a checagem de início cobre o caso comum)
                 raise ParamError(t("engine.code_missing", path=task.code.path))
             resolved = resolve(task, ir.pipeline.params, run_params, secrets)
-            inputs = self._collect_inputs(run_id, task)
+            inputs = self._collect_inputs(run_id, task, skipped_inputs)
             task_json = {
                 "task_id": task.id,
+                "type": task.type,
                 "attempt": number,
                 "code": task.code.model_dump(mode="json") if task.code is not None else None,
                 "params": resolved.params,
@@ -584,6 +728,219 @@ class RunManager:
             return state, reason
 
         assert executor is not None and resolved is not None
+        if task.type == "wait":
+            return await self._wait_checks(
+                active, task, number, att_id, workdir, log_path, executor, resolved, run_dir, project_dir
+            )
+        result = await self._run_once(
+            active, task, number, att_id, workdir, log_path, executor, resolved, run_dir, project_dir
+        )
+
+        if active.stop_reason == STOP_CANCEL and not result.ok:
+            reason = t("engine.cancelled")
+            self._finish_attempt(run_id, task.id, att_id, TaskState.CANCELLED, result.exit_code, reason, None)
+            return TaskState.CANCELLED, reason
+
+        if result.ok:
+            outputs = self._read_outputs(workdir)
+            if task.type == "branch":
+                choice, branch_error = self._branch_choice(ir, task, outputs)
+                if branch_error is not None:
+                    self._finish_attempt(
+                        run_id, task.id, att_id, TaskState.FAILED, result.exit_code, branch_error, outputs
+                    )
+                    return TaskState.FAILED, branch_error
+                assert choice is not None
+                active.branch_choice[task.id] = choice
+            self._finish_attempt(run_id, task.id, att_id, TaskState.SUCCESS, result.exit_code, None, outputs)
+            return TaskState.SUCCESS, None
+
+        error = self._failure_reason(active, task, result, workdir, resolved.secret_values)
+        self._finish_attempt(run_id, task.id, att_id, TaskState.FAILED, result.exit_code, error, None)
+        return TaskState.FAILED, error
+
+    @staticmethod
+    def _read_task_error(workdir: Path) -> str | None:
+        """Última linha da exceção do passo, gravada pelo runner em error.txt.
+
+        O arquivo é apagado depois de lido: o texto pode ter um segredo sem máscara, e o que fica guardado é o
+        erro já mascarado no banco (como o log.txt, que só recebe linhas mascaradas).
+        """
+        path = workdir / "error.txt"
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace").strip()
+            path.unlink()
+        except OSError:
+            return None
+        return text[:ERROR_MAX_CHARS] or None
+
+    @staticmethod
+    def _read_outputs(workdir: Path) -> Any:
+        out_path = workdir / "outputs.json"
+        if not out_path.exists():
+            return None
+        try:
+            return json.loads(out_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return None
+
+    def _failure_reason(
+        self, active: ActiveRun, task: Task, result: AttemptResult, workdir: Path, secret_values: set[str]
+    ) -> str:
+        if active.stop_reason == STOP_RUN_TIMEOUT:
+            return t("engine.run_timeout", seconds=self.settings.run_timeout_s)
+        if active.stop_reason == STOP_SHUTDOWN:
+            return t("engine.shutdown")
+        if result.timed_out:
+            return t("engine.timeout", seconds=task.timeout_s)
+        if result.error:
+            return result.error
+        if result.exit_code == 2:
+            return t("engine.protocol_error")
+        raised = self._read_task_error(workdir)
+        if raised:  # a exceção do passo diz mais que o código de saída (achado da demonstração G4)
+            return mask(raised, secret_values)
+        return t("engine.exit_code", code=result.exit_code)
+
+    @staticmethod
+    def _branch_choice(ir: PipelineIR, task: Task, value: Any) -> tuple[set[str] | None, str | None]:
+        """Dependentes que seguem, conforme o retorno do branch (DoR-4)."""
+        direct = ir.dependents(task.id)
+        if isinstance(value, bool):
+            if task.branch is None:
+                return None, t("engine.branch_needs_config", value=value)
+            names = task.branch.on_true if value else task.branch.on_false
+        elif value is None:
+            names = []
+        elif isinstance(value, str):
+            names = [value]
+        elif isinstance(value, list) and all(isinstance(v, str) for v in value):
+            names = list(value)
+        else:
+            shown = json.dumps(value, ensure_ascii=False)
+            got = shown if len(shown) <= 80 else shown[:77] + "..."
+            return None, t("engine.branch_bad_value", got=got)
+        for name in names:
+            if name not in direct:
+                deps = ", ".join(sorted(direct)) or "nenhum"
+                return None, t("engine.branch_unknown", name=name, branch=task.id, deps=deps)
+        return set(names), None
+
+    async def _wait_checks(
+        self,
+        active: ActiveRun,
+        task: Task,
+        number: int,
+        att_id: str,
+        workdir: Path,
+        log_path: Path,
+        executor: Executor,
+        resolved: Any,
+        run_dir: Path,
+        project_dir: Path | None,
+    ) -> tuple[TaskState, str | None]:
+        """wait: roda a função a cada intervalo dentro desta tentativa até ela devolver verdadeiro (DoR-3)."""
+        run_id = active.run_id
+        cfg = task.wait or WaitConfig.model_validate({})
+        loop = asyncio.get_running_loop()
+        started = active.wait_started.setdefault(task.id, loop.time())
+        checks_here = 0
+        while True:
+            checks_here += 1
+            total = active.wait_checks.get(task.id, 0) + 1
+            active.wait_checks[task.id] = total
+            header = t("engine.wait_check", n=total, time=datetime.now().strftime("%H:%M:%S"))
+            async with self._task_sem:
+                if active.stop_event.is_set():
+                    result = AttemptResult(exit_code=-1, error=t("engine.cancelled"))
+                else:
+                    result = await self._run_once(
+                        active,
+                        task,
+                        number,
+                        att_id,
+                        workdir,
+                        log_path,
+                        executor,
+                        resolved,
+                        run_dir,
+                        project_dir,
+                        header=header,
+                    )
+            self._set_attempt_checks(att_id, checks_here)
+            if active.stop_event.is_set() and not result.ok:
+                state, reason = self._stopped_task_state(active)
+                state = TaskState.CANCELLED if state == TaskState.CANCELLED else TaskState.FAILED
+                self._finish_attempt(run_id, task.id, att_id, state, result.exit_code, reason, None)
+                return state, reason
+            if not result.ok:
+                error = self._failure_reason(active, task, result, workdir, resolved.secret_values)
+                self._finish_attempt(run_id, task.id, att_id, TaskState.FAILED, result.exit_code, error, None)
+                return TaskState.FAILED, error
+            outputs = self._read_outputs(workdir)
+            if outputs:
+                self._finish_attempt(
+                    run_id, task.id, att_id, TaskState.SUCCESS, result.exit_code, None, outputs
+                )
+                return TaskState.SUCCESS, None
+            elapsed = loop.time() - started
+            if elapsed >= cfg.max_wait_s:
+                error = t("engine.wait_timeout", limit=fmt_duration(cfg.max_wait_s), checks=total)
+                active.final_failures.add(task.id)
+                self._finish_attempt(
+                    run_id, task.id, att_id, TaskState.FAILED, result.exit_code, error, outputs
+                )
+                return TaskState.FAILED, error
+            delay = max(0.0, min(float(cfg.interval_s), cfg.max_wait_s - elapsed))
+            self._set_task_state(
+                run_id, task.id, TaskState.WAITING, number, None, next_at=utcnow() + timedelta(seconds=delay)
+            )
+            try:
+                await asyncio.wait_for(active.stop_event.wait(), timeout=delay)
+            except TimeoutError:
+                pass
+            if active.stop_event.is_set():
+                state, reason = self._stopped_task_state(active)
+                state = TaskState.CANCELLED if state == TaskState.CANCELLED else TaskState.FAILED
+                self._finish_attempt(run_id, task.id, att_id, state, None, reason, None)
+                return state, reason
+
+    def _set_attempt_checks(self, att_id: str, checks: int) -> None:
+        with self._session() as s:
+            att = s.get(Attempt, att_id)
+            assert att is not None
+            att.checks = checks
+            s.commit()
+
+    async def _before_dispatch(self, task: Task, ctx: AttemptContext) -> str | None:
+        """Gancho `on_before_dispatch` do tipo de plugin, no servidor (DoR-8)."""
+        plugin = self.action_types.get(task.type) if task.is_plugin_type else None
+        hook = getattr(plugin, "on_before_dispatch", None)
+        if not callable(hook):
+            return None
+        try:
+            out = hook(ctx)
+            if inspect.isawaitable(out):
+                await out
+        except Exception as e:  # noqa: BLE001 - erro do plugin vira falha do passo, com mensagem
+            return t("engine.plugin_hook_failed", type=task.type, error=e)
+        return None
+
+    async def _run_once(
+        self,
+        active: ActiveRun,
+        task: Task,
+        number: int,
+        att_id: str,
+        workdir: Path,
+        log_path: Path,
+        executor: Executor,
+        resolved: Any,
+        run_dir: Path,
+        project_dir: Path | None,
+        header: str | None = None,
+    ) -> AttemptResult:
+        run_id = active.run_id
         secret_values = resolved.secret_values
         log_file = log_path.open("a", encoding="utf-8")
         loop = asyncio.get_running_loop()
@@ -599,6 +956,8 @@ class RunManager:
             self.bus.publish(kind, run_id=run_id, task_id=task.id, attempt=number, **payload)
 
         self._set_attempt_running(run_id, task.id, att_id)
+        if header is not None:
+            await on_log(header)
         ctx = AttemptContext(
             run_id=run_id,
             task_id=task.id,
@@ -612,51 +971,33 @@ class RunManager:
             task_type=task.type,
             on_event=on_event,
         )
+        hook_error = await self._before_dispatch(task, ctx)
+        if hook_error is not None:
+            log_file.close()
+            return AttemptResult(exit_code=-1, error=hook_error)
         active.attempts[task.id] = (executor, ctx.attempt_key)
         try:
             result: AttemptResult = await executor.run(ctx, on_log)
         finally:
             active.attempts.pop(task.id, None)
             log_file.close()
+        return result
 
-        if active.stop_reason == STOP_CANCEL and not result.ok:
-            reason = t("engine.cancelled")
-            self._finish_attempt(run_id, task.id, att_id, TaskState.CANCELLED, result.exit_code, reason, None)
-            return TaskState.CANCELLED, reason
+    def _collect_inputs(
+        self, run_id: str, task: Task, skipped: frozenset[str] = frozenset()
+    ) -> dict[str, Any]:
+        """Saídas das tarefas a montante por parâmetro, lidas do outputs.json da tentativa bem-sucedida.
 
-        outputs: Any = None
-        if result.ok:
-            out_path = workdir / "outputs.json"
-            if out_path.exists():
-                try:
-                    outputs = json.loads(out_path.read_text(encoding="utf-8"))
-                except json.JSONDecodeError:
-                    outputs = None
-            self._finish_attempt(run_id, task.id, att_id, TaskState.SUCCESS, result.exit_code, None, outputs)
-            return TaskState.SUCCESS, None
-
-        if active.stop_reason == STOP_RUN_TIMEOUT:
-            error = t("engine.run_timeout", seconds=self.settings.run_timeout_s)
-        elif active.stop_reason == STOP_SHUTDOWN:
-            error = t("engine.shutdown")
-        elif result.timed_out:
-            error = t("engine.timeout", seconds=task.timeout_s)
-        elif result.error:
-            error = result.error
-        elif result.exit_code == 2:
-            error = t("engine.protocol_error")
-        else:
-            error = t("engine.exit_code", code=result.exit_code)
-        self._finish_attempt(run_id, task.id, att_id, TaskState.FAILED, result.exit_code, error, None)
-        return TaskState.FAILED, error
-
-    def _collect_inputs(self, run_id: str, task: Task) -> dict[str, Any]:
-        """Saídas das tarefas a montante por parâmetro, lidas do outputs.json da tentativa bem-sucedida."""
+        Entrada que vem de um ramo não escolhido chega como None (junção, DoR-5).
+        """
         inputs: dict[str, Any] = {}
         if not task.inputs:
             return inputs
         with self._session() as s:
             for param, dep in task.inputs.items():
+                if dep in skipped:
+                    inputs[param] = None
+                    continue
                 tr = repo.get_task_run(s, run_id, dep)
                 att = next((a for a in reversed(tr.attempts) if a.state == "SUCCESS"), None) if tr else None
                 if att is None or att.outputs_json is None:
@@ -671,8 +1012,9 @@ class RunManager:
             tr = repo.get_task_run(s, run_id, task_id)
             assert att is not None and tr is not None
             att.state = TaskState.RUNNING
-            att.started_at = utcnow()
+            att.started_at = att.started_at or utcnow()
             tr.state = TaskState.RUNNING
+            tr.next_at = None
             s.commit()
             run = repo.get_run(s, run_id)
             assert run is not None

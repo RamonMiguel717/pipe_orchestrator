@@ -45,7 +45,7 @@ export function resolveAttempt(
 
 /** Passo aberto por padrão no detalhe do run: o que roda, o que espera nova tentativa, o que falhou, ou o primeiro. */
 export function pickDefaultTask(tasks: Pick<TaskRunOut, "task_id" | "state">[]): string | null {
-  for (const state of ["RUNNING", "RETRY_WAIT", "FAILED"]) {
+  for (const state of ["RUNNING", "WAITING", "RETRY_WAIT", "FAILED"]) {
     const found = tasks.find((task) => task.state === state);
     if (found) return found.task_id;
   }

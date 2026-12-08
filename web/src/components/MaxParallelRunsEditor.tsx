@@ -34,7 +34,12 @@ export function MaxParallelRunsEditor({ pipeline, pipelineRef }: { pipeline: Pip
   }
 
   return (
-    <form className="inline-form" onSubmit={submit} title={t("pipeline.maxParallel.hint")} data-testid="max-parallel-form">
+    <form
+      className="inline-form"
+      onSubmit={submit}
+      title={t("pipeline.maxParallel.hint")}
+      data-testid="max-parallel-form"
+    >
       <input
         type="number"
         min={MAX_PARALLEL_MIN}
@@ -50,7 +55,12 @@ export function MaxParallelRunsEditor({ pipeline, pipelineRef }: { pipeline: Pip
         className="input-narrow"
         data-testid="max-parallel-input"
       />
-      <button type="submit" className="btn btn-sm" disabled={!changed || mutation.isPending} data-testid="max-parallel-save">
+      <button
+        type="submit"
+        className="btn btn-sm"
+        disabled={!changed || mutation.isPending}
+        data-testid="max-parallel-save"
+      >
         {mutation.isPending ? t("pipeline.maxParallel.saving") : t("pipeline.maxParallel.save")}
       </button>
       {parsed == null ? (

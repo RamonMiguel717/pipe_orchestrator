@@ -105,7 +105,7 @@ export function PipelinesPage() {
         subtitle={t("pipelines.subtitle")}
         actions={
           <>
-            <Link to="/builder/new" className="btn btn-primary" data-testid="pipelines-new">
+            <Link to="/builder" className="btn btn-primary" data-testid="pipelines-new">
               {t("pipelines.new")}
             </Link>
             <Link to="/system#registrar" className="btn" data-testid="pipelines-register">

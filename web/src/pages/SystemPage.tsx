@@ -27,7 +27,15 @@ import { RunButton } from "../components/RunButton";
 import { Card, ErrorBox, KeyValue, Loading, PageHeader, StateBadge } from "../components/ui";
 import { hasKey, t, triggerLabel, type MessageKey } from "../i18n";
 import { formatDateTime, formatDuration, formatDurationMs, shortId } from "../utils/format";
-import { cleanPath, fileName, isSlow, sourceFiles, waitOutcome, type Probe, type WaitOutcome } from "../utils/operations";
+import {
+  cleanPath,
+  fileName,
+  isSlow,
+  sourceFiles,
+  waitOutcome,
+  type Probe,
+  type WaitOutcome,
+} from "../utils/operations";
 import { useNow } from "../utils/useNow";
 
 const LAST_PATH_KEY = "pipeorc.ops.lastPath";
@@ -51,7 +59,17 @@ function remember(key: string, value: string): void {
 }
 
 /** Cartão com âncora (#registrar, #rodar…) para o menu do topo da página. */
-function Section({ id, title, actions, children }: { id: string; title: string; actions?: ReactNode; children: ReactNode }) {
+function Section({
+  id,
+  title,
+  actions,
+  children,
+}: {
+  id: string;
+  title: string;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <div id={id} className="ops-section" data-testid={`ops-${id}`}>
       <Card title={title} actions={actions}>
@@ -193,7 +211,12 @@ function RegisterSection() {
           />
           <span className="field-hint">{t("ops.register.hint")}</span>
         </label>
-        <button type="submit" className="btn btn-primary" disabled={!cleaned || mutation.isPending} data-testid="register-submit">
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={!cleaned || mutation.isPending}
+          data-testid="register-submit"
+        >
           {mutation.isPending ? t("ops.register.pending") : t("ops.register.submit")}
         </button>
       </form>
@@ -530,7 +553,9 @@ function ConfirmAction({
           {t("ops.server.confirm.active", { count: system.active_runs })}
         </p>
       )}
-      {system.pending_runs > 0 && action !== "stop" && <p>{t("ops.server.confirm.pending", { count: system.pending_runs })}</p>}
+      {system.pending_runs > 0 && action !== "stop" && (
+        <p>{t("ops.server.confirm.pending", { count: system.pending_runs })}</p>
+      )}
     </ConfirmDialog>
   );
 }
@@ -589,7 +614,10 @@ function ServerSection({ onStarted }: { onStarted: (waiting: Waiting) => void })
             { label: t("ops.server.version"), value: info.version },
             { label: t("ops.server.since"), value: formatDateTime(info.started_at) },
             { label: t("ops.server.pid"), value: info.pid },
-            { label: t("ops.server.runs"), value: t("ops.server.runsValue", { active: info.active_runs, pending: info.pending_runs }) },
+            {
+              label: t("ops.server.runs"),
+              value: t("ops.server.runsValue", { active: info.active_runs, pending: info.pending_runs }),
+            },
             { label: t("ops.server.dataDir"), value: <code>{info.data_dir}</code> },
             { label: t("ops.server.python"), value: <code>{info.local_python}</code> },
           ]}
@@ -609,7 +637,13 @@ function ServerSection({ onStarted }: { onStarted: (waiting: Waiting) => void })
 
       <ul className="ops-server-actions">
         <li>
-          <button type="button" className="btn" onClick={() => setConfirming("restart")} disabled={locked} data-testid="server-restart">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setConfirming("restart")}
+            disabled={locked}
+            data-testid="server-restart"
+          >
             {t("ops.server.action.restart")}
           </button>
           <span className="field-hint">{t("ops.server.hint.restart")}</span>
@@ -708,7 +742,13 @@ function WaitPanel({ waiting, onBack }: { waiting: Waiting; onBack: () => void }
     );
   }
   return (
-    <div className="card ops-wait" role="status" aria-live="polite" data-testid="server-waiting" data-action={waiting.action}>
+    <div
+      className="card ops-wait"
+      role="status"
+      aria-live="polite"
+      data-testid="server-waiting"
+      data-action={waiting.action}
+    >
       <div className="loading">
         <span className="spinner" aria-hidden="true" />
         <h2 className="ops-wait-title">{t(titleKey)}</h2>

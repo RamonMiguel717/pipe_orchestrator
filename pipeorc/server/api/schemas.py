@@ -8,7 +8,15 @@ from pydantic import BaseModel, Field
 
 from pipeorc.ir import PipelineIR
 from pipeorc.server.storage import repo
-from pipeorc.server.storage.models import Attempt, Pipeline, PipelineVersion, Run, TaskRun
+from pipeorc.server.storage.models import (
+    AlertDelivery,
+    AlertRule,
+    Attempt,
+    Pipeline,
+    PipelineVersion,
+    Run,
+    TaskRun,
+)
 
 
 class VersionOut(BaseModel):
@@ -264,6 +272,7 @@ class AttemptOut(BaseModel):
     exit_code: int | None
     error: str | None
     has_outputs: bool
+    checks: int = Field(0, description="verificações do passo wait nesta tentativa")
 
     @classmethod
     def from_model(cls, a: Attempt) -> AttemptOut:
@@ -276,6 +285,7 @@ class AttemptOut(BaseModel):
             exit_code=a.exit_code,
             error=a.error,
             has_outputs=a.outputs_json is not None,
+            checks=a.checks or 0,
         )
 
 
@@ -287,10 +297,16 @@ class TaskRunOut(BaseModel):
     max_attempts: int
     error: str | None
     attempts: list[AttemptOut]
+    branch_skipped: bool = Field(False, description="pulado porque o branch escolheu outro ramo")
+    next_attempt_at: str | None = Field(None, description="RETRY_WAIT: quando será a próxima tentativa")
+    next_check_at: str | None = Field(None, description="WAITING: quando será a próxima verificação")
 
     @classmethod
     def from_model(cls, tr: TaskRun) -> TaskRunOut:
         return cls(
+            branch_skipped=bool(tr.branch_skipped),
+            next_attempt_at=repo.iso(tr.next_at) if tr.state == "RETRY_WAIT" else None,
+            next_check_at=repo.iso(tr.next_at) if tr.state == "WAITING" else None,
             task_id=tr.task_id,
             type=tr.task_type,
             state=tr.state,
@@ -313,6 +329,7 @@ class RunOut(BaseModel):
     started_at: str | None
     finished_at: str | None
     error: str | None
+    parent_run_id: str | None = Field(None, description="run que disparou este (gatilho after_pipeline)")
     tasks: list[TaskRunOut] | None = None
 
     @classmethod
@@ -333,6 +350,7 @@ class RunOut(BaseModel):
             started_at=repo.iso(r.started_at),
             finished_at=repo.iso(r.finished_at),
             error=r.error,
+            parent_run_id=r.parent_run_id,
             tasks=[TaskRunOut.from_model(tr) for tr in sorted(r.task_runs, key=lambda x: x.task_id)]
             if with_tasks
             else None,
@@ -351,12 +369,34 @@ class ExecutorInfo(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
 
 
+class PluginInfoOut(BaseModel):
+    name: str
+    group: str = Field(description="action_types | executors | connectors | alerts")
+    package: str
+    version: str
+    state: str = Field(description="ok | recusado | erro")
+    message: str = ""
+
+
+class ActionTypeOut(BaseModel):
+    """Tipo de ação para a paleta do construtor (DoR-8). Os do núcleo vêm sem os textos e o ícone, que a
+    interface já tem; os de plugin vêm completos."""
+
+    name: str
+    plugin: str | None = None  # pacote do plugin; None = tipo do núcleo
+    label: str | None = None
+    description: str | None = None
+    icon: str | None = None
+    color: str | None = None
+    code_template: str | None = None
+
+
 class ServerInfo(BaseModel):
     name: str = "pipeorc"
     version: str
     data_dir: str
     executors: list[ExecutorInfo]
-    plugins: list[str] = Field(default_factory=list)
+    plugins: list[PluginInfoOut] = Field(default_factory=list)
     ir_version: str
 
 
@@ -423,3 +463,107 @@ def ir_task_summaries(ir: PipelineIR) -> list[TaskSummary]:
         )
         for t in ir.tasks
     ]
+
+
+# ---------------------------------------------------------------- alertas (Sprint 4)
+class AlertChannelOut(BaseModel):
+    name: str
+    plugin: str | None = None
+
+
+class AlertRuleIn(BaseModel):
+    channel: str = Field(description="email | webhook | canal de plugin")
+    target: str = Field(description="e-mail(s) separados por vírgula, URL ou ${secret:nome}")
+    enabled: bool = True
+
+
+class AlertRuleOut(BaseModel):
+    id: str
+    channel: str
+    target: str
+    enabled: bool
+    created_at: str | None
+
+    @classmethod
+    def from_model(cls, r: AlertRule) -> AlertRuleOut:
+        return cls(
+            id=r.id, channel=r.channel, target=r.target, enabled=r.enabled, created_at=repo.iso(r.created_at)
+        )
+
+
+class AlertDeliveryOut(BaseModel):
+    id: str
+    rule_id: str | None
+    run_id: str | None
+    channel: str
+    target: str
+    status: str = Field(description="sent | failed")
+    error: str | None
+    created_at: str | None
+
+    @classmethod
+    def from_model(cls, d: AlertDelivery) -> AlertDeliveryOut:
+        return cls(
+            id=d.id,
+            rule_id=d.rule_id,
+            run_id=d.run_id,
+            channel=d.channel,
+            target=d.target,
+            status=d.status,
+            error=d.error,
+            created_at=repo.iso(d.created_at),
+        )
+
+
+# ---------------------------------------------------------------- gatilhos (Sprint 4)
+class TriggerIn(BaseModel):
+    kind: Literal["webhook", "after_pipeline"]
+    upstream: str | None = Field(None, description="after_pipeline: nome da pipeline de origem")
+    on: Literal["success", "any"] = Field(
+        "success", description="after_pipeline: só sucesso ou qualquer término"
+    )
+
+
+class TriggerOut(BaseModel):
+    id: str
+    kind: str
+    upstream: str | None = None
+    on: str
+    enabled: bool
+    created_at: str | None
+    path: str | None = Field(None, description="webhook: caminho com o token escondido")
+    token: str | None = Field(None, description="webhook: o token, só na criação; guarde-o")
+
+
+class HookOut(BaseModel):
+    run_id: str
+    pipeline: str
+
+
+class MetricsOut(BaseModel):
+    pipeline: str
+    pipeline_id: str
+    last: int = Field(description="quantos runs terminados entraram no cálculo")
+    success: int
+    failed: int
+    cancelled: int
+    success_rate: float | None = Field(description="sucesso ÷ (sucesso + falha); None sem runs")
+    p50_s: float | None
+    p95_s: float | None
+    queued: int
+    running: int
+    last_run_id: str | None = None
+    last_run_state: str | None = None
+    last_run_at: str | None = None
+
+
+class FailedRunOut(BaseModel):
+    id: str
+    pipeline: str
+    error: str | None
+    finished_at: str | None
+
+
+class OverviewOut(BaseModel):
+    pipelines: list[MetricsOut]
+    recent_failures: list[FailedRunOut]

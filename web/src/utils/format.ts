@@ -44,12 +44,21 @@ export function formatDurationMs(ms: number | null | undefined): string {
   return `${hours} h ${String(minutes % 60).padStart(2, "0")} min`;
 }
 
+/** Contagem regressiva até um instante ISO, com segundos: "em 42 s", "em 2 min 05 s", "agora". */
+export function countdownText(value: string | null | undefined, now: Date = new Date()): string {
+  const date = parseDate(value);
+  if (!date) return "";
+  const ms = date.getTime() - now.getTime();
+  if (ms <= 500) return "agora";
+  const total = Math.ceil(ms / 1000);
+  if (total < 60) return `em ${total} s`;
+  const minutes = Math.floor(total / 60);
+  if (minutes < 60) return `em ${minutes} min ${String(total % 60).padStart(2, "0")} s`;
+  return `em ${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
+}
+
 /** Duração entre dois instantes ISO; se `end` faltar e `live` for true, usa agora. */
-export function formatDuration(
-  start: string | null | undefined,
-  end: string | null | undefined,
-  live = false,
-): string {
+export function formatDuration(start: string | null | undefined, end: string | null | undefined, live = false): string {
   const from = parseDate(start);
   if (!from) return "—";
   const to = parseDate(end) ?? (live ? new Date() : null);

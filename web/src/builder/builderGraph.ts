@@ -31,8 +31,11 @@ export interface BlockNodeData extends Record<string, unknown> {
   /** Blocos `test` que este bloco espera (portões). */
   gates: string[];
   readOnly: boolean;
+  /** Estado no run aberto; `BRANCH_SKIPPED` = pulado porque o branch escolheu outro ramo. */
   runState: string | null;
 }
+
+export const BRANCH_SKIPPED = "SKIPPED_BRANCH";
 
 export interface BuilderNode {
   id: string;

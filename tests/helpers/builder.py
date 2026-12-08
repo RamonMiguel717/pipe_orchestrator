@@ -31,6 +31,8 @@ class PipelineBuilder:
         timeout_s: int | None = None,
         executor: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
+        wait: dict[str, int] | None = None,
+        branch: dict[str, list[str]] | None = None,
     ) -> PipelineBuilder:
         block: dict[str, Any] = {
             "id": block_id,
@@ -45,6 +47,10 @@ class PipelineBuilder:
             if type == "container"
             else {"kind": "inline", "language": "python", "source": source, "entrypoint": block_id},
         }
+        if wait is not None:
+            block["wait"] = wait
+        if branch is not None:
+            block["branch"] = branch
         self.blocks.append(block)
         return self
 

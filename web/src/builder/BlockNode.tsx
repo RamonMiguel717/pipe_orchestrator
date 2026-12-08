@@ -3,18 +3,22 @@ import { memo } from "react";
 import { stateLabel, t, typeLabel } from "../i18n";
 import { taskTypeStyle } from "../graph/taskTypes";
 import { BlockIcon } from "./BlockIcon";
-import { ORDER_HANDLE, OUTPUT_HANDLE, portHandle, type BlockNodeData } from "./builderGraph";
+import { BRANCH_SKIPPED, ORDER_HANDLE, OUTPUT_HANDLE, portHandle, type BlockNodeData } from "./builderGraph";
 
 export type BlockFlowNode = Node<BlockNodeData, "block">;
 
 /** Cartão de um bloco no construtor: uma porta por parâmetro à esquerda, a saída à direita. */
 function BlockNodeComponent({ data, selected }: NodeProps<BlockFlowNode>) {
-  const { block, ports, unread, problems, gates, readOnly, runState } = data;
+  const { block, ports, unread, problems, gates, readOnly } = data;
+  const branchSkipped = data.runState === BRANCH_SKIPPED;
+  const runState = branchSkipped ? "SKIPPED" : data.runState;
   const style = taskTypeStyle(block.type);
   const container = block.type === "container";
   return (
     <div
-      className={`block-node${selected ? " selected" : ""}${problems > 0 ? " has-problems" : ""}`}
+      className={`block-node${selected ? " selected" : ""}${problems > 0 ? " has-problems" : ""}${branchSkipped ? " branch-skipped" : ""}`}
+      title={branchSkipped ? t("run.tasks.branchSkipped") : undefined}
+      data-branch-skipped={branchSkipped ? "true" : undefined}
       data-testid={`block-node-${block.id}`}
       data-block-type={block.type}
       data-run-state={runState ?? undefined}

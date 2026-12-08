@@ -72,3 +72,17 @@ ADR-0003, ADR-0004, ADR-0009; spike C; bloco B02.
 - `tasks[].code` passa a ser opcional apenas para `type = "container"` (já previsto no ADR-0004), e obrigatório nos demais tipos.
 
 **Consequência.** O construtor de blocos (Sprint 3) usa a mesma convenção. `${secret:nome}` continua reservado para a Sprint 2 e hoje falha com mensagem explícita.
+
+## Emenda 2 — `wait`, `branch` e tipos de plugin (Sprint 4) — `Aceita` com a DoR da Sprint 4 (2026-12-08)
+
+**Contexto.** A Sprint 4 dá semântica a `branch` e `wait` (S4-08, S4-09) e aceita tipos de ação e executores de plugin (S4-04, S4-06). Os dois casos precisam de configuração na IR. Ver as decisões DoR-1 a DoR-4 e DoR-8 em `docs/03-criterios-aceite/sprint-4.md`.
+
+**Mudança aditiva, dentro da v0.1** (nenhuma IR existente fica inválida):
+
+- `tasks[].wait`: `{interval_s: int >= 1, max_wait_s: int >= interval_s}`, só para `type = "wait"`; padrão 60 e 3600. Ausente = padrão.
+- `tasks[].branch`: `{on_true: [ids], on_false: [ids]}`, só para `type = "branch"`, usado quando o passo devolve um booleano. Os ids têm de ser dependentes diretos do passo.
+- `tasks[].type`: além dos 9 tipos do núcleo, aceita `prefixo.nome` (letras minúsculas, números e `_`), que é um tipo de plugin. O registro recusa um tipo que não está instalado.
+- `executor`: além de `local` e `docker`, aceita `{kind: "prefixo.nome", config: {...}}`, que é um executor de plugin.
+- **JSON canônico:** um campo opcional que esta emenda introduz e que está vazio (`wait`, `branch`, `config`) **não entra** no JSON canônico. Assim o hash das pipelines registradas antes da emenda não muda, e registrar de novo o mesmo código não cria versão nova.
+
+**Consequência.** O SDK (`@wait(interval=…, max_wait=…)`, `@branch(on_true=…, on_false=…)`, `from pipeorc.tags import <prefixo>`) e o construtor geram os mesmos campos, e o teste de equivalência tags ≡ blocos cobre os dois.

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 import sys
+import threading
 import webbrowser
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,7 +35,11 @@ runs_app = typer.Typer(help=t("cli.runs.help"), invoke_without_command=True)
 schedules_app = typer.Typer(help=t("cli.schedules.help"), no_args_is_help=True)
 secrets_app = typer.Typer(help=t("cli.secrets.help"), no_args_is_help=True)
 token_app = typer.Typer(help=t("cli.token.help"), no_args_is_help=True)
+alerts_app = typer.Typer(help=t("cli.alerts.help"), no_args_is_help=True)
+triggers_app = typer.Typer(help=t("cli.triggers.help"), no_args_is_help=True)
 app.add_typer(server_app, name="server")
+app.add_typer(alerts_app, name="alerts")
+app.add_typer(triggers_app, name="triggers")
 app.add_typer(ir_app, name="ir")
 app.add_typer(runs_app, name="runs")
 app.add_typer(schedules_app, name="schedules")
@@ -64,6 +71,12 @@ TokenOpt = Annotated[str | None, typer.Option("--token", help=t("cli.opt.token")
 # ---------------------------------------------------------------------------- utilidades
 def _settings(home: Path | None) -> Settings:
     return load_settings(home)
+
+
+def _live_log_line(payload: dict[str, Any]) -> str:
+    """Linha de log que chega ao vivo, na mesma forma do log.txt: hora no começo."""
+    line = str(payload.get("line", ""))
+    return f"{payload['ts']} {line}" if payload.get("ts") else line
 
 
 def _client(home: Path | None, server: str | None, token: str | None) -> ApiClient:
@@ -867,6 +880,211 @@ def secrets_rm(name: str, home: HomeOpt = None, server: ServerOpt = None, token:
     console.print(t("cli.secrets.removed", name=name))
 
 
+# ---------------------------------------------------------------------------- alerts
+@alerts_app.command("list")
+def alerts_list(
+    pipeline: str,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Lista as regras de alerta de uma pipeline."""
+    try:
+        with _client(home, server, token) as api:
+            items = api.list_alerts(pipeline)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(items)
+        return
+    if not items:
+        console.print(t("cli.alerts.empty", pipeline=pipeline), markup=False)
+        return
+    table = Table(title=t("cli.alerts.title", pipeline=pipeline))
+    for col in ("id", "canal", "destino", "ativo", "criado em"):
+        table.add_column(col)
+    for a in items:
+        table.add_row(
+            a["id"],
+            a["channel"],
+            escape(a["target"]),
+            "sim" if a["enabled"] else "não",
+            _local(a["created_at"]),
+        )
+    console.print(table)
+
+
+@alerts_app.command("channels")
+def alerts_channels(
+    home: HomeOpt = None, server: ServerOpt = None, token: TokenOpt = None, as_json: JsonOpt = False
+) -> None:
+    """Lista os canais de alerta disponíveis (núcleo e plugins)."""
+    try:
+        with _client(home, server, token) as api:
+            items = api.alert_channels()
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(items)
+        return
+    table = Table(title=t("cli.alerts.channels_title"))
+    for col in ("canal", "plugin"):
+        table.add_column(col)
+    for c in items:
+        table.add_row(c["name"], c["plugin"] or "-")
+    console.print(table)
+
+
+@alerts_app.command("add")
+def alerts_add(
+    pipeline: str,
+    channel: Annotated[str, typer.Argument(help=t("cli.alerts.channel"))],
+    target: Annotated[str, typer.Argument(help=t("cli.alerts.target"))],
+    disabled: Annotated[bool, typer.Option("--disabled", help=t("cli.alerts.disabled"))] = False,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Cria uma regra de alerta: avisa quando um run da pipeline falhar."""
+    try:
+        with _client(home, server, token) as api:
+            rule = api.create_alert(pipeline, channel, target, enabled=not disabled)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(rule)
+        return
+    console.print(
+        t("cli.alerts.created", id=rule["id"], channel=rule["channel"], target=rule["target"]), markup=False
+    )
+
+
+@alerts_app.command("rm")
+def alerts_rm(
+    pipeline: str, rule_id: str, home: HomeOpt = None, server: ServerOpt = None, token: TokenOpt = None
+) -> None:
+    """Remove uma regra de alerta."""
+    try:
+        with _client(home, server, token) as api:
+            api.delete_alert(pipeline, rule_id)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    console.print(t("cli.alerts.removed", id=rule_id))
+
+
+@alerts_app.command("test")
+def alerts_test(
+    rule_id: str,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Envia um alerta de teste pela regra, sem precisar de um run com falha."""
+    try:
+        with _client(home, server, token) as api:
+            res = api.test_alert(rule_id)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(res)
+        return
+    if res["status"] != "sent":
+        _fail(escape(t("cli.alerts.test_failed", error=res["error"] or "-")))
+    console.print(t("cli.alerts.test_sent", channel=res["channel"], target=res["target"]), markup=False)
+
+
+# ---------------------------------------------------------------------------- triggers
+@triggers_app.command("list")
+def triggers_list(
+    pipeline: str,
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Lista os gatilhos de uma pipeline (webhooks aparecem sem o token)."""
+    try:
+        with _client(home, server, token) as api:
+            items = api.list_triggers(pipeline)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(items)
+        return
+    if not items:
+        console.print(t("cli.triggers.empty", pipeline=pipeline))
+        return
+    table = Table(title=t("cli.triggers.title", pipeline=pipeline))
+    for col in ("id", "tipo", "detalhe", "ativo", "criado em"):
+        table.add_column(col)
+    for tr in items:
+        if tr["kind"] == "webhook":
+            kind, detail = "webhook", tr["path"] or "-"
+        else:
+            kind = "ao concluir"
+            detail = f"{tr['upstream']} ({t('cli.triggers.on.' + tr['on'])})"
+        table.add_row(tr["id"], kind, detail, "sim" if tr["enabled"] else "não", _local(tr["created_at"]))
+    console.print(table)
+
+
+@triggers_app.command("add")
+def triggers_add(
+    pipeline: str,
+    webhook: Annotated[bool, typer.Option("--webhook", help=t("cli.triggers.webhook"))] = False,
+    after: Annotated[str | None, typer.Option("--after", help=t("cli.triggers.after"))] = None,
+    on: Annotated[str, typer.Option("--on", help=t("cli.triggers.on"))] = "success",
+    home: HomeOpt = None,
+    server: ServerOpt = None,
+    token: TokenOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Cria um gatilho: --webhook (URL para outro sistema chamar) ou --after <pipeline>."""
+    if webhook == (after is not None):
+        _fail(t("cli.triggers.need_kind"), EXIT_USAGE)
+    body: dict[str, Any] = (
+        {"kind": "webhook"} if webhook else {"kind": "after_pipeline", "upstream": after, "on": on}
+    )
+    try:
+        with _client(home, server, token) as api:
+            tr = api.create_trigger(pipeline, body)
+            base = api.base_url
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    if as_json:
+        _print_json(tr)
+        return
+    if tr["kind"] == "webhook":
+        url = f"{base.rstrip('/')}/api/v1/hooks/{pipeline}/{tr['token']}"
+        console.print(t("cli.triggers.created_webhook", id=tr["id"], url=url), markup=False)
+    else:
+        on_text = t("cli.triggers.on." + tr["on"])
+        console.print(
+            t(
+                "cli.triggers.created_after",
+                id=tr["id"],
+                pipeline=pipeline,
+                upstream=tr["upstream"],
+                on=on_text,
+            )
+        )
+
+
+@triggers_app.command("rm")
+def triggers_rm(
+    pipeline: str, trigger_id: str, home: HomeOpt = None, server: ServerOpt = None, token: TokenOpt = None
+) -> None:
+    """Remove um gatilho (um webhook removido passa a responder 404)."""
+    try:
+        with _client(home, server, token) as api:
+            api.delete_trigger(pipeline, trigger_id)
+    except (ApiClientError, ServerUnavailable) as e:
+        _handle(e)
+    console.print(t("cli.triggers.removed", id=trigger_id))
+
+
 # ---------------------------------------------------------------------------- token
 @token_app.command("create")
 def token_create(
@@ -947,6 +1165,64 @@ def token_reset(home: HomeOpt = None) -> None:
     console.print(t("cli.token.reset", config=s.config_path, token=new_token))
 
 
+TERMINAL_TASK = {"SUCCESS", "FAILED", "SKIPPED", "CANCELLED"}
+
+
+def _follow_all(api: ApiClient, run_id: str, tasks: list[dict[str, Any]]) -> None:
+    """D-2: segue os logs de todos os passos do run ao mesmo tempo, com o nome do passo no início da
+    linha. Cada tentativa é lida pelo fluxo próprio dela (o servidor manda o que já existe e depois o
+    que chega, sem buraco entre os dois); passos que começam depois são descobertos pelos eventos do run."""
+    followed: set[tuple[str, int]] = set()
+    lock = threading.Lock()
+    workers: list[threading.Thread] = []
+    width = max((len(tk["task_id"]) for tk in tasks), default=0)
+
+    def emit(task_id: str, line: str) -> None:
+        console.print(f"[dim]{escape(task_id.ljust(width))}[/dim] │ {escape(line)}", highlight=False)
+
+    def worker(task_id: str, number: int) -> None:
+        try:
+            with ApiClient(api.base_url, api.token) as own:
+                for ev in own.log_stream(run_id, task_id, number):
+                    if ev.event == "log.snapshot":
+                        for line in ev.data.splitlines():
+                            emit(task_id, line)
+                    elif ev.event == "log":
+                        emit(task_id, _live_log_line(ev.json()))
+                    elif ev.event == "end":
+                        break
+        except (ApiClientError, ServerUnavailable):
+            return
+
+    def follow(task_id: str, number: int) -> None:
+        if number < 1:
+            return
+        with lock:
+            if (task_id, number) in followed:
+                return
+            followed.add((task_id, number))
+        th = threading.Thread(target=worker, args=(task_id, number), daemon=True)
+        th.start()
+        workers.append(th)
+
+    for tk in tasks:
+        if tk["attempts"]:
+            follow(tk["task_id"], tk["attempts"][-1]["number"])
+    if api.get_run(run_id)["state"] not in TERMINAL_RUN:
+        try:
+            for ev in api.run_events(run_id, include_logs=False, replay=True):
+                if ev.event in ("task.state", "attempt.state"):
+                    p = ev.json()
+                    if p.get("state") == "RUNNING":
+                        follow(p["task_id"], int(p.get("attempt") or 0))
+                elif ev.event == "run.state" and ev.json()["state"] in TERMINAL_RUN:
+                    break
+        except KeyboardInterrupt:
+            raise typer.Exit(EXIT_OK) from None
+    for th in workers:
+        th.join(timeout=10)
+
+
 @app.command()
 def logs(
     run_id: str,
@@ -958,25 +1234,29 @@ def logs(
     server: ServerOpt = None,
     token: TokenOpt = None,
 ) -> None:
-    """Mostra os logs de uma tarefa (ou de todas) de um run; --follow acompanha em tempo real."""
+    """Mostra os logs de uma tarefa (ou de todas) de um run; --follow acompanha em tempo real (sem passo
+    indicado, segue todos ao mesmo tempo, com o nome do passo no início da linha)."""
     try:
         with _client(home, server, token) as api:
             data = api.get_run(run_id)
             tasks = [tk for tk in data["tasks"] if task is None or tk["task_id"] == task]
             if task is not None and not tasks:
                 _fail(t("api.not_found.task", task_id=task, run_id=run_id))
+            if follow and task is None and attempt is None:
+                _follow_all(api, run_id, tasks)
+                return
             for tk in tasks:
                 if not tk["attempts"]:
                     console.print(t("cli.logs.no_attempts", task=tk["task_id"], state=tk["state"]))
                     continue
                 n = attempt or tk["attempts"][-1]["number"]
                 console.rule(f"{tk['task_id']} (tentativa {n}) {_style(tk['state'])}")
-                if follow and tk["state"] not in {"SUCCESS", "FAILED", "SKIPPED", "CANCELLED"}:
+                if follow and tk["state"] not in TERMINAL_TASK:
                     for ev in api.log_stream(run_id, tk["task_id"], n):
                         if ev.event == "log.snapshot":
                             console.print(ev.data, markup=False, highlight=False)
                         elif ev.event == "log":
-                            console.print(ev.json()["line"], markup=False, highlight=False)
+                            console.print(_live_log_line(ev.json()), markup=False, highlight=False)
                         elif ev.event == "end":
                             break
                 else:
@@ -1051,5 +1331,42 @@ def import_(
     console.print(t(key, name=res["pipeline"]["name"], version=res["version"]["number"], file=file.name))
 
 
+def main() -> None:
+    """Ponto de entrada do comando `pipeorc`. D-1: com a saída num pipe que fecha antes do fim
+    (`pipeorc runs | more`, `| head`), sai em silêncio em vez de mostrar um traceback."""
+    try:
+        app()
+    except BrokenPipeError:
+        _quiet_broken_pipe()
+    except OSError as exc:
+        # no Windows o pipe fechado chega como OSError [Errno 22]; só é o caso se o stdout morreu mesmo
+        if exc.errno in (errno.EINVAL, errno.EPIPE) and _failed_writing_output(exc):
+            _quiet_broken_pipe()
+        raise
+
+
+_WRITE_FUNCS = {"write", "flush", "write_text", "write_styled", "_write_buffer", "_check_buffer"}
+
+
+def _failed_writing_output(exc: BaseException) -> bool:
+    """O erro nasceu escrevendo na saída redirecionada (não num arquivo ou socket qualquer)?"""
+    tb = exc.__traceback__
+    if tb is None or sys.stdout.isatty():
+        return False
+    while tb.tb_next is not None:
+        tb = tb.tb_next
+    return tb.tb_frame.f_code.co_name in _WRITE_FUNCS
+
+
+def _quiet_broken_pipe() -> None:
+    # o Python ainda tentaria esvaziar o stdout na saída e falharia de novo: aponta para o nulo
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+    except (OSError, ValueError):
+        pass
+    sys.exit(EXIT_OK)
+
+
 if __name__ == "__main__":
-    app()
+    main()
